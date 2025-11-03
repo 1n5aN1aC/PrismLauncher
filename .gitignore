@@ -65,3 +65,4 @@ flatbuild
 .github/copilot-instructions.md
 /libraries
 tests/CMakeLists.txt
+tests/CMakeLists.txt
