@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Created with Inkscape (http://www.inkscape.org/) -->
-<svg width="48" height="48" version="1.1" viewBox="0 0 12.7 12.7" xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
- <title>Prism Launcher Logo</title>
+<svg width="48" height="48" version="1.1" viewBox="0 0 12.7 12.7" xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" aria-label="ApocalypseMC Social Logo">
+ <title>ApocalypseMC Logo</title>
  <rect x="9.5367e-8" y="9.5367e-8" width="12.7" height="12.7" fill="#14191e" stroke-width=".26458"/>
  <g transform="matrix(.90909 0 0 .90909 .57737 .57727)">
   <g stroke-width=".26458">
@@ -28,6 +28,7 @@
   <rdf:RDF>
    <cc:Work rdf:about="">
     <dc:title>Prism Launcher Logo</dc:title>
+        <dc:title>ApocalypseMC Logo</dc:title>
     <dc:date>19/10/2022</dc:date>
     <dc:creator>
      <cc:Agent>
@@ -43,8 +44,9 @@
     <dc:publisher>
      <cc:Agent>
       <dc:title>Prism Launcher</dc:title>
+        <dc:title>ApocalypseMC</dc:title>
      </cc:Agent>
-    </dc:publisher>
+            <dc:title>ApocalypseMC</dc:title>
     <cc:license rdf:resource="http://creativecommons.org/licenses/by-sa/4.0/"/>
    </cc:Work>
    <cc:License rdf:about="http://creativecommons.org/licenses/by-sa/4.0/">
