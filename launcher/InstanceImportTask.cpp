@@ -118,8 +118,8 @@ QString InstanceImportTask::getRootFromZip(QuaZip* zip, const QString& root)
     for (auto&& fileName : rootDir.entryList(QDir::Files)) {
         setDetails(fileName);
         if (fileName == "instance.cfg") {
-            qDebug() << "MultiMC:" << true;
-            m_modpackType = ModpackType::MultiMC;
+            qDebug() << "ApocalypseMC:" << true;
+            m_modpackType = ModpackType::ApocalypseMC;
             return root;
         }
         if (fileName == "manifest.json") {
@@ -245,8 +245,8 @@ void InstanceImportTask::extractFinished()
     }
 
     switch (m_modpackType) {
-        case ModpackType::MultiMC:
-            processMultiMC();
+        case ModpackType::ApocalypseMC:
+            processApocalypseMC();
             return;
         case ModpackType::Technic:
             processTechnic();
@@ -350,7 +350,7 @@ void InstanceImportTask::processTechnic()
     packProcessor->run(m_globalSettings, name(), m_instIcon, m_stagingPath);
 }
 
-void InstanceImportTask::processMultiMC()
+void InstanceImportTask::processApocalypseMC()
 {
     QString configPath = FS::PathCombine(m_stagingPath, "instance.cfg");
     auto instanceSettings = std::make_shared<INISettingsObject>(configPath);

@@ -108,7 +108,7 @@ class Config {
 
     /**
      * This is used to fetch the news RSS feed.
-     * It defaults in CMakeLists.txt to "https://multimc.org/rss.xml"
+     * It defaults in CMakeLists.txt to "https://apocalypsemc.org/rss.xml"
      */
     QString NEWS_RSS_URL;
 
@@ -173,7 +173,7 @@ class Config {
     /**
      * The build that is reported to the Technic API.
      */
-    QString TECHNIC_API_BUILD = "multimc";
+    QString TECHNIC_API_BUILD = "apocalypsemc";
 
     QString MODRINTH_STAGING_URL = "https://staging-api.modrinth.com/v2";
     QString MODRINTH_PROD_URL = "https://api.modrinth.com/v2";
