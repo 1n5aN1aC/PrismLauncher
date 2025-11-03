@@ -87,11 +87,10 @@ void LaunchController::decideAccount()
 
     // Find an account to use.
     auto accounts = APPLICATION->accounts();
-    if (accounts->count() <= 0 || !accounts->anyAccountIsValid()) {
-        // Tell the user they need to log in at least one account in order to play.
+    if (accounts->count() <= 0) {
+        // Tell the user they need to add an account (Microsoft or offline).
         auto reply = CustomMessageBox::selectable(m_parentWidget, tr("No Accounts"),
-                                                  tr("In order to play Minecraft, you must have at least one Microsoft "
-                                                     "account which owns Minecraft logged in. "
+                                                  tr("In order to play Minecraft, you must have at least one account. "
                                                      "Would you like to open the account manager to add an account now?"),
                                                   QMessageBox::Information, QMessageBox::Yes | QMessageBox::No)
                          ->exec();
@@ -222,15 +221,15 @@ void LaunchController::login()
 
         MinecraftAccountPtr accountToCheck;
 
-        if (m_accountToUse->ownsMinecraft())
+        if (m_accountToUse->ownsMinecraft() || m_accountToUse->accountType() == AccountType::Offline)
             accountToCheck = m_accountToUse;
         else if (const MinecraftAccountPtr defaultAccount = APPLICATION->accounts()->defaultAccount();
-                 defaultAccount != nullptr && defaultAccount->ownsMinecraft()) {
+                 defaultAccount != nullptr && (defaultAccount->ownsMinecraft() || defaultAccount->accountType() == AccountType::Offline)) {
             accountToCheck = defaultAccount;
         } else {
             for (int i = 0; i < APPLICATION->accounts()->count(); i++) {
                 MinecraftAccountPtr account = APPLICATION->accounts()->at(i);
-                if (account->ownsMinecraft())
+                if (account->ownsMinecraft() || account->accountType() == AccountType::Offline)
                     accountToCheck = account;
             }
         }

@@ -127,7 +127,7 @@ class MinecraftAccount : public QObject, public Usable {
                 return "msa";
             } break;
             case AccountType::Offline: {
-                return "offline";
+                return "msa";
             } break;
             default: {
                 return "unknown";
