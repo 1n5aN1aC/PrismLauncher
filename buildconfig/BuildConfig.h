@@ -107,17 +107,6 @@ class Config {
     QString GIT_REFSPEC;
 
     /**
-     * This is used to fetch the news RSS feed.
-     * It defaults in CMakeLists.txt to "https://apocalypsemc.org/rss.xml"
-     */
-    QString NEWS_RSS_URL;
-
-    /**
-     * URL that gets opened when the user clicks "More News"
-     */
-    QString NEWS_OPEN_URL;
-
-    /**
      * URL (with arg %1 to be substituted with page-id) that gets opened when the user requests help
      */
     QString HELP_URL;
