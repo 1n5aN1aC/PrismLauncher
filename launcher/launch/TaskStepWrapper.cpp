@@ -19,6 +19,7 @@
 void TaskStepWrapper::executeTask()
 {
     if (m_state == Task::State::AbortedByUser) {
+        m_abortedByUser = true;
         emitFailed(tr("Task aborted."));
         return;
     }
@@ -38,6 +39,9 @@ void TaskStepWrapper::updateFinished()
         m_task.reset();
         emitSucceeded();
     } else {
+        if (m_task->getState() == State::AbortedByUser) {
+            m_abortedByUser = true;
+        }
         QString reason = tr("Instance update failed because: %1\n\n").arg(m_task->failReason());
         m_task.reset();
         emit logLine(reason, MessageLevel::Fatal);
@@ -55,8 +59,17 @@ bool TaskStepWrapper::canAbort() const
 
 bool TaskStepWrapper::abort()
 {
+    m_abortedByUser = true;
     if (m_task && m_task->canAbort()) {
-        return m_task->abort();
+        if (m_task->abort()) {
+            return true;
+        }
+        m_abortedByUser = false;
+        return false;
     }
-    return Task::abort();
+    if (Task::abort()) {
+        return true;
+    }
+    m_abortedByUser = false;
+    return false;
 }

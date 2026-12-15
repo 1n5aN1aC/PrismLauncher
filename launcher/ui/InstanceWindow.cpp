@@ -142,6 +142,7 @@ InstanceWindow::InstanceWindow(MinecraftInstance* instance, QWidget* parent) : Q
     // set up instance destruction detection
     {
         connect(m_instance, &BaseInstance::statusChanged, this, &InstanceWindow::on_instanceStatusChanged);
+        connect(APPLICATION->settings()->getSetting("OfflineMode").get(), &Setting::SettingChanged, this, [this] { updateButtons(); });
     }
 
     // add ourself as the modpack page's instance window

@@ -91,6 +91,8 @@ class MinecraftAccount : public QObject, public Usable {
 
     static QUuid uuidFromUsername(QString username);
 
+    static QString generateOfflineAccessToken(const QString& username);
+
     //! Saves a MinecraftAccount to a JSON object and returns it.
     QJsonObject saveToJson() const;
 

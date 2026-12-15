@@ -1130,6 +1130,8 @@ SET(LAUNCHER_SOURCES
     ui/widgets/JavaSettingsWidget.cpp
     ui/widgets/EditableLabel.h
     ui/widgets/EditableLabel.cpp
+    ui/widgets/ToggleSwitch.h
+    ui/widgets/ToggleSwitch.cpp
 
     # GUI - instance group view
     ui/instanceview/InstanceProxyModel.cpp

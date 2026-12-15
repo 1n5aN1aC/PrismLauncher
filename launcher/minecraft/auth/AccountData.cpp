@@ -291,6 +291,7 @@ bool AccountData::resumeStateFromV3(QJsonObject data)
         type = AccountType::MSA;
     } else if (typeS == "Offline") {
         type = AccountType::Offline;
+        accountState = AccountState::Online;
     } else {
         qWarning() << "Failed to parse account data: type is not recognized.";
         return false;

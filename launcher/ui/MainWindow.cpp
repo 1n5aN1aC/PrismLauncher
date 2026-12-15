@@ -110,6 +110,8 @@
 #include "ui/themes/ITheme.h"
 #include "ui/themes/ThemeManager.h"
 #include "ui/widgets/EditableLabel.h"
+#include "ui/widgets/ToggleSwitch.h"
+#include <QWidgetAction>
 
 #include "minecraft/PackProfile.h"
 #include "minecraft/VersionFile.h"
@@ -376,6 +378,55 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     ui->mainToolBar->insertWidget(ui->actionAccountsButton, spacer);
 
+    // Add global "Offline Mode" sliding toggle to the left of the account button,
+    // mirrored as a checkable action in View menu for MenuBarInsteadOfToolBar mode.
+    {
+        const bool initialOfflineMode = APPLICATION->settings()->get("OfflineMode").toBool();
+
+        m_offlineModeAction = new QAction(tr("Offline Mode"), this);
+        m_offlineModeAction->setCheckable(true);
+        m_offlineModeAction->setChecked(initialOfflineMode);
+        m_offlineModeAction->setToolTip(tr("Skip network requests (downloads, updates, authentication) when launching instances"));
+        ui->viewMenu->addSeparator();
+        ui->viewMenu->addAction(m_offlineModeAction);
+
+        auto* offlineContainer = new QWidget(this);
+        auto* offlineLayout = new QHBoxLayout(offlineContainer);
+        offlineLayout->setContentsMargins(4, 0, 8, 0);
+        offlineLayout->setSpacing(0);
+
+        m_offlineModeSwitch = new ToggleSwitch(tr("Offline Mode"), offlineContainer);
+        m_offlineModeSwitch->setObjectName(QStringLiteral("offlineModeSwitch"));
+        m_offlineModeSwitch->setAccessibleName(tr("Offline Mode"));
+        m_offlineModeSwitch->setToolTip(m_offlineModeAction->toolTip());
+        m_offlineModeSwitch->setChecked(initialOfflineMode);
+        offlineLayout->addWidget(m_offlineModeSwitch);
+
+        m_offlineModeWidgetAction = new QWidgetAction(this);
+        m_offlineModeWidgetAction->setText(tr("Offline Mode"));
+        m_offlineModeWidgetAction->setCheckable(true);
+        m_offlineModeWidgetAction->setChecked(initialOfflineMode);
+        m_offlineModeWidgetAction->setDefaultWidget(offlineContainer);
+        ui->mainToolBar->insertAction(ui->actionAccountsButton, m_offlineModeWidgetAction);
+
+        auto syncOfflineMode = [this](bool enabled) {
+            APPLICATION->settings()->set("OfflineMode", enabled);
+            {
+                QSignalBlocker b1(m_offlineModeAction);
+                QSignalBlocker b2(m_offlineModeSwitch);
+                QSignalBlocker b3(m_offlineModeWidgetAction);
+                m_offlineModeAction->setChecked(enabled);
+                m_offlineModeSwitch->setChecked(enabled);
+                m_offlineModeWidgetAction->setChecked(enabled);
+            }
+            updateLaunchButton();
+        };
+
+        connect(m_offlineModeAction, &QAction::toggled, this, syncOfflineMode);
+        connect(m_offlineModeSwitch, &QAbstractButton::toggled, this, syncOfflineMode);
+        connect(m_offlineModeWidgetAction, &QAction::toggled, this, syncOfflineMode);
+    }
+
     // Use undocumented property... https://stackoverflow.com/questions/7121718/create-a-scrollbar-in-a-submenu-qt
     ui->accountsMenu->setStyleSheet("QMenu { menu-scrollable: 1; }");
 
@@ -449,6 +500,21 @@ void MainWindow::retranslateUi()
     }
 
     m_changeIconButton->setToolTip(ui->actionChangeInstIcon->toolTip());
+
+    if (m_offlineModeAction) {
+        const QString offlineLabel = tr("Offline Mode");
+        const QString offlineTip = tr("Skip network requests (downloads, updates, authentication) when launching instances");
+        m_offlineModeAction->setText(offlineLabel);
+        m_offlineModeAction->setToolTip(offlineTip);
+        if (m_offlineModeSwitch) {
+            m_offlineModeSwitch->setText(offlineLabel);
+            m_offlineModeSwitch->setAccessibleName(offlineLabel);
+            m_offlineModeSwitch->setToolTip(offlineTip);
+        }
+        if (m_offlineModeWidgetAction) {
+            m_offlineModeWidgetAction->setText(offlineLabel);
+        }
+    }
 
     // replace the %1 with the launcher display name in some actions
     if (helpMenuButton->toolTip().contains("%1"))

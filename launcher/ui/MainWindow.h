@@ -58,6 +58,8 @@ class BaseProfilerFactory;
 class InstanceView;
 class KonamiCode;
 class InstanceTask;
+class QWidgetAction;
+class ToggleSwitch;
 
 namespace Ui {
 class MainWindow;
@@ -247,6 +249,9 @@ class MainWindow : public QMainWindow {
     QAction* m_instanceToolBarTopSeparator = nullptr;
     QAction* m_instanceInfoWidget = nullptr;
     QAction* m_catSeparator = nullptr;
+    QAction* m_offlineModeAction = nullptr;
+    QWidgetAction* m_offlineModeWidgetAction = nullptr;
+    ToggleSwitch* m_offlineModeSwitch = nullptr;
     EditableLabel* m_nameLabel = nullptr;
     QToolButton* helpMenuButton = nullptr;
     KonamiCode* secretEventFilter = nullptr;

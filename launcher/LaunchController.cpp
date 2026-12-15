@@ -139,13 +139,11 @@ LaunchDecision LaunchController::decideLaunchMode()
 
     if (m_accountToUse->ownsMinecraft() || m_accountToUse->accountType() == AccountType::Offline) {
         accountToCheck = m_accountToUse;
-    } else if (const auto defaultAccount = accounts->defaultAccount();
-               defaultAccount && (defaultAccount->ownsMinecraft() || defaultAccount->accountType() == AccountType::Offline)) {
+    } else if (const auto defaultAccount = accounts->defaultAccount(); defaultAccount && defaultAccount->ownsMinecraft()) {
         accountToCheck = defaultAccount;
     } else {
         for (int i = 0; i < accounts->count(); i++) {
-            if (const auto account = accounts->at(i);
-                account->ownsMinecraft() || account->accountType() == AccountType::Offline) {
+            if (const auto account = accounts->at(i); account->ownsMinecraft()) {
                 accountToCheck = account;
                 break;
             }
@@ -154,6 +152,16 @@ LaunchDecision LaunchController::decideLaunchMode()
 
     if (!accountToCheck) {
         m_actualLaunchMode = LaunchMode::Demo;
+        return LaunchDecision::Continue;
+    }
+
+    if (m_wantedLaunchMode == LaunchMode::Offline) {
+        m_actualLaunchMode = LaunchMode::Offline;
+        return LaunchDecision::Continue;
+    }
+
+    if (accountToCheck->accountType() == AccountType::Offline) {
+        m_actualLaunchMode = m_wantedLaunchMode;
         return LaunchDecision::Continue;
     }
 
@@ -199,8 +207,7 @@ LaunchDecision LaunchController::decideLaunchMode()
             break;
         default:
             m_actualLaunchMode =
-                (accountToCheck->accountType() != AccountType::Offline && state == AccountState::Online &&
-                 m_wantedLaunchMode == LaunchMode::Normal)
+                (state == AccountState::Online && m_wantedLaunchMode == LaunchMode::Normal)
                     ? LaunchMode::Normal
                     : LaunchMode::Offline;
             return LaunchDecision::Continue;  // All good to go
@@ -313,7 +320,12 @@ void LaunchController::login()
     m_session->launchMode = m_actualLaunchMode;
     m_accountToUse->fillSession(m_session);
 
-    if (m_accountToUse->accountType() != AccountType::Offline) {
+    if (m_accountToUse->accountType() == AccountType::Offline) {
+        if (!m_offlineName.isEmpty()) {
+            m_session->uuid = MinecraftAccount::uuidFromUsername(m_offlineName).toString(QUuid::Id128);
+            m_session->MakeOffline(m_offlineName);
+        }
+    } else {
         if (m_actualLaunchMode == LaunchMode::Normal && !m_accountToUse->hasProfile()) {
             // Now handle setting up a profile name here...
             if (ProfileSetupDialog dialog(m_accountToUse, m_parentWidget); dialog.exec() != QDialog::Accepted) {
@@ -323,14 +335,23 @@ void LaunchController::login()
         }
 
         if (m_actualLaunchMode == LaunchMode::Offline) {
-            bool ok = false;
             QString name = m_offlineName;
             if (name.isEmpty()) {
-                name = askOfflineName(m_session->player_name, &ok);
-                if (!ok) {
-                    emitAborted();
-                    return;
+                const bool globalOfflineMode = APPLICATION->settings()->get("OfflineMode").toBool();
+                if (globalOfflineMode && m_accountToUse->hasProfile()) {
+                    name = m_session->player_name;
+                } else {
+                    bool ok = false;
+                    const QString suggestedName = m_accountToUse->hasProfile() ? m_session->player_name : QStringLiteral("Player");
+                    name = askOfflineName(suggestedName, &ok);
+                    if (!ok) {
+                        emitAborted();
+                        return;
+                    }
                 }
+            }
+            if (!m_accountToUse->hasProfile()) {
+                m_session->uuid = MinecraftAccount::uuidFromUsername(name).toString(QUuid::Id128);
             }
             m_session->MakeOffline(name);
         }
@@ -412,6 +433,12 @@ void LaunchController::launchInstance()
         online_mode = m_actualLaunchMode == LaunchMode::Demo ? "demo" : "offline";
     }
 
+    if (m_retriedOffline && !m_offlineFallbackReason.isEmpty()) {
+        m_launcher->prependStep(makeShared<TextPrint>(
+            m_launcher, tr("Online update failed (%1), falling back to offline mode.\n").arg(m_offlineFallbackReason.trimmed()),
+            MessageLevel::Warning));
+    }
+
     m_launcher->prependStep(makeShared<TextPrint>(m_launcher, "Launched instance in " + online_mode + " mode\n", MessageLevel::Launcher));
 
     // Prepend Version
@@ -478,6 +505,21 @@ void LaunchController::onSucceeded()
 
 void LaunchController::onFailed(QString reason)
 {
+    if (!m_retriedOffline && m_accountToUse && m_accountToUse->accountType() == AccountType::Offline &&
+        m_actualLaunchMode == LaunchMode::Normal && m_launcher && !m_launcher->wasAbortedByUser() &&
+        m_launcher->failedStepAllowsOfflineFallback()) {
+        qWarning() << "Online preparation failed for offline account, falling back to offline launch:" << reason;
+        m_retriedOffline = true;
+        m_offlineFallbackReason = reason;
+        m_actualLaunchMode = LaunchMode::Offline;
+        if (m_session) {
+            m_session->launchMode = LaunchMode::Offline;
+        }
+        m_launcher->disconnect(this);
+        QMetaObject::invokeMethod(this, &LaunchController::launchInstance, Qt::QueuedConnection);
+        return;
+    }
+
     if (m_instance->settings()->get("ShowConsoleOnError").toBool()) {
         APPLICATION->showInstanceWindow(m_instance, "console");
     }

@@ -100,4 +100,6 @@ class LaunchController : public Task {
     AuthSessionPtr m_session = nullptr;
     LaunchTask* m_launcher = nullptr;
     MinecraftTarget::Ptr m_targetToJoin = nullptr;
+    bool m_retriedOffline = false;
+    QString m_offlineFallbackReason;
 };

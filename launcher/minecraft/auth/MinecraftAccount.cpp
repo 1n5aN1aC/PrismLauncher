@@ -74,11 +74,8 @@ MinecraftAccountPtr MinecraftAccount::createBlankMSA()
     return account;
 }
 
-MinecraftAccountPtr MinecraftAccount::createOffline(const QString& username)
+QString MinecraftAccount::generateOfflineAccessToken(const QString& username)
 {
-    auto account = makeShared<MinecraftAccount>();
-    account->data.type = AccountType::Offline;
-
     // Generate deterministic but realistic-looking access token (mimics JWT structure)
     // Use the same username-based seed as UUID generation to ensure consistency
     // Real MSA tokens are ~300+ chars, we'll generate a similar length hex string
@@ -91,8 +88,16 @@ MinecraftAccountPtr MinecraftAccount::createOffline(const QString& username)
         hash = QCryptographicHash::hash(hash + seed + QByteArray::number(i), QCryptographicHash::Sha256);
         fakeAccessToken += QString::fromLatin1(hash.toHex());
     }
+    return fakeAccessToken;
+}
 
-    account->data.yggdrasilToken.token = fakeAccessToken;
+MinecraftAccountPtr MinecraftAccount::createOffline(const QString& username)
+{
+    auto account = makeShared<MinecraftAccount>();
+    account->data.type = AccountType::Offline;
+    account->data.accountState = AccountState::Online;
+
+    account->data.yggdrasilToken.token = generateOfflineAccessToken(username);
     account->data.yggdrasilToken.validity = Validity::Certain;
     account->data.yggdrasilToken.issueInstant = QDateTime::currentDateTimeUtc();
     // Set expiration to 24 hours from now (mimics real MSA token behavior)
@@ -228,7 +233,7 @@ bool MinecraftAccount::shouldRefresh() const
      * Don't refresh broken accounts.
      * Refresh accounts that would expire in the next 12 hours (fresh token validity is 24 hours).
      */
-    if (isInUse()) {
+    if (data.type == AccountType::Offline || isInUse()) {
         return false;
     }
     switch (data.validity_) {

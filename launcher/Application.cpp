@@ -653,6 +653,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("LastUsedGroupForNewInstance", QString());
 
         m_settings->registerSetting("MenuBarInsteadOfToolBar", false);
+        m_settings->registerSetting("OfflineMode", false);
 
         m_settings->registerSetting("NumberOfConcurrentTasks", 10);
         m_settings->registerSetting("NumberOfConcurrentDownloads", 6);
@@ -1568,6 +1569,9 @@ bool Application::launch(MinecraftInstance* instance,
         instance->setLaunchController(std::make_unique<LaunchController>());
         auto* controller = instance->launchController();
         controller->setInstance(instance);
+        if (mode == LaunchMode::Normal && m_settings->get("OfflineMode").toBool()) {
+            mode = LaunchMode::Offline;
+        }
         controller->setLaunchMode(mode);
         controller->setProfiler(profilers().value(instance->settings()->get("Profiler").toString(), nullptr).get());
         controller->setTargetToJoin(std::move(targetToJoin));

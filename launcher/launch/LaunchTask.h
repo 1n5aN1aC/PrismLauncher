@@ -84,6 +84,9 @@ class LaunchTask : public Task {
 
     bool canAbort() const override;
 
+    bool wasAbortedByUser() const { return m_abortedByUser; }
+    bool failedStepAllowsOfflineFallback() const { return m_failedStepAllowsOfflineFallback; }
+
     shared_qobject_ptr<LogModel> getLogModel();
 
    public:
@@ -127,4 +130,6 @@ class LaunchTask : public Task {
     qint64 m_pid = -1;
     LogParser m_stdoutParser;
     LogParser m_stderrParser;
+    bool m_abortedByUser = false;
+    bool m_failedStepAllowsOfflineFallback = false;
 };

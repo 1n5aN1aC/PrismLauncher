@@ -1,4 +1,5 @@
 #include "AuthSession.h"
+#include "MinecraftAccount.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,9 +21,12 @@ QString AuthSession::serializeUserProperties()
 
 bool AuthSession::MakeOffline(QString offline_playername)
 {
-    session = "-";
-    access_token = "0";
     player_name = offline_playername;
+    access_token = MinecraftAccount::generateOfflineAccessToken(offline_playername);
+    if (uuid.isEmpty()) {
+        uuid = MinecraftAccount::uuidFromUsername(offline_playername).toString(QUuid::Id128);
+    }
+    session = "token:" + access_token + ":" + uuid;
     return true;
 }
 

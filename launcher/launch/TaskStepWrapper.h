@@ -24,12 +24,15 @@
 class TaskStepWrapper : public LaunchStep {
     Q_OBJECT
    public:
-    explicit TaskStepWrapper(LaunchTask* parent, Task::Ptr task) : LaunchStep(parent), m_task(task) {};
+    explicit TaskStepWrapper(LaunchTask* parent, Task::Ptr task, bool offlineFallbackEligible = false)
+        : LaunchStep(parent), m_task(task), m_offlineFallbackEligible(offlineFallbackEligible) {};
     virtual ~TaskStepWrapper() = default;
 
     void executeTask() override;
     bool canAbort() const override;
     void proceed() override;
+    bool wasAbortedByUser() const { return m_abortedByUser; }
+    bool offlineFallbackEligible() const { return m_offlineFallbackEligible; }
    public slots:
     bool abort() override;
 
@@ -38,4 +41,6 @@ class TaskStepWrapper : public LaunchStep {
 
    private:
     Task::Ptr m_task;
+    bool m_offlineFallbackEligible = false;
+    bool m_abortedByUser = false;
 };

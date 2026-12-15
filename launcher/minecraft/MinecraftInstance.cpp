@@ -319,6 +319,7 @@ void MinecraftInstance::populateLaunchMenu(QMenu* menu)
     QAction* normalLaunchDemo = menu->addAction(tr("Launch &Demo"));
     normalLaunchDemo->setShortcut(QKeySequence(tr("Ctrl+Alt+O")));
 
+    normalLaunchOffline->setEnabled(!APPLICATION->settings()->get("OfflineMode").toBool());
     normalLaunchDemo->setEnabled(supportsDemo());
 
     connect(normalLaunch, &QAction::triggered, this, [this] { APPLICATION->launch(this); });
@@ -1186,11 +1187,12 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         process->appendStep(step);
     }
 
-    auto mode = session->launchMode != LaunchMode::Offline ? Net::Mode::Online : Net::Mode::Offline;
+    const bool isOffline = session->launchMode == LaunchMode::Offline || APPLICATION->settings()->get("OfflineMode").toBool();
+    auto mode = isOffline ? Net::Mode::Offline : Net::Mode::Online;
 
     // load meta
     {
-        process->appendStep(makeShared<TaskStepWrapper>(pptr, makeShared<MinecraftLoadAndCheck>(this, mode)));
+        process->appendStep(makeShared<TaskStepWrapper>(pptr, makeShared<MinecraftLoadAndCheck>(this, mode), !isOffline));
     }
 
     // check java
@@ -1202,10 +1204,10 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
     }
 
     // if we aren't in offline mode
-    if (session->launchMode != LaunchMode::Offline) {
+    if (!isOffline) {
         process->appendStep(makeShared<ClaimAccount>(pptr, session));
         for (auto t : createUpdateTask()) {
-            process->appendStep(makeShared<TaskStepWrapper>(pptr, t));
+            process->appendStep(makeShared<TaskStepWrapper>(pptr, t, true));
         }
     } else {
         process->appendStep(makeShared<EnsureOfflineLibraries>(pptr, this));

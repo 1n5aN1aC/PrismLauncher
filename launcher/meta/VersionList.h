@@ -96,6 +96,7 @@ class VersionList : public BaseVersionList, public BaseEntity {
                                   TimeRole,           RequiresRole, SortRole,      RecommendedRole,   LatestRole, VersionPtrRole };
 
     void setupAddedVersion(int row, const Version::Ptr& version);
+    bool m_loadedOffline = false;
 };
 }  // namespace Meta
 Q_DECLARE_METATYPE(Meta::VersionList::Ptr)

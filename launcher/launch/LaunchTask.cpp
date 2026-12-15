@@ -36,6 +36,7 @@
  */
 
 #include "launch/LaunchTask.h"
+#include "launch/TaskStepWrapper.h"
 #include <assert.h>
 #include <QAnyStringView>
 #include <QCoreApplication>
@@ -109,6 +110,11 @@ void LaunchTask::onStepFinished()
             step->start();
         }
     } else {
+        auto* wrapper = qobject_cast<TaskStepWrapper*>(step.get());
+        if (step->getState() == Task::State::AbortedByUser || (wrapper && wrapper->wasAbortedByUser())) {
+            m_abortedByUser = true;
+        }
+        m_failedStepAllowsOfflineFallback = !m_abortedByUser && wrapper && wrapper->offlineFallbackEligible();
         finalizeSteps(false, step->failReason());
     }
 }
@@ -180,6 +186,7 @@ bool LaunchTask::abort()
         case LaunchTask::Finished:
             return true;
         case LaunchTask::NotStarted: {
+            m_abortedByUser = true;
             state = LaunchTask::Aborted;
             emitAborted();
             return true;
@@ -190,10 +197,12 @@ bool LaunchTask::abort()
             if (!step->canAbort()) {
                 return false;
             }
+            m_abortedByUser = true;
             if (step->abort()) {
                 state = LaunchTask::Aborted;
                 return true;
             }
+            m_abortedByUser = false;
         }
         default:
             break;

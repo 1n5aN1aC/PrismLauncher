@@ -34,14 +34,21 @@ VersionList::VersionList(const QString& uid, QObject* parent) : BaseVersionList(
 
 Task::Ptr VersionList::getLoadTask(bool forceReload)
 {
+    const bool offline = APPLICATION->settings()->get("OfflineMode").toBool();
+    const auto mode = offline ? Net::Mode::Offline : Net::Mode::Online;
+    const bool effectiveForceReload = forceReload || (!offline && m_loadedOffline);
+    m_loadedOffline = offline;
     auto loadTask = makeShared<SequentialTask>(tr("Load meta for %1", "This is for the task name that loads the meta index.").arg(m_uid));
-    loadTask->addTask(APPLICATION->metadataIndex()->loadTask(Net::Mode::Online, forceReload));
-    loadTask->addTask(this->loadTask(Net::Mode::Online, forceReload));
+    loadTask->addTask(APPLICATION->metadataIndex()->loadTask(mode, effectiveForceReload));
+    loadTask->addTask(this->loadTask(mode, effectiveForceReload));
     return loadTask;
 }
 
 bool VersionList::isLoaded() const
 {
+    if (m_loadedOffline && !APPLICATION->settings()->get("OfflineMode").toBool()) {
+        return false;
+    }
     return BaseEntity::isLoaded();
 }
 
