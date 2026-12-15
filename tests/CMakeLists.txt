@@ -48,9 +48,19 @@ ecm_mark_nongui_executable(LauncherTests)
 # "The tests will be build with -DQT_FORCE_ASSERTS to enable assertions in the test executable even for release builds"
 target_compile_definitions(LauncherTests PRIVATE QT_FORCE_ASSERTS)
 
+if(WIN32)
+    set(TEST_TEMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/tmp")
+    file(MAKE_DIRECTORY "${TEST_TEMP_DIR}")
+endif()
+
 foreach(test ${TEST_NAMES})
     string(REPLACE "_test" "" display_name ${test})
     add_test(NAME ${display_name} COMMAND LauncherTests ${test})
+    if(WIN32)
+        set_tests_properties(${display_name} PROPERTIES
+            ENVIRONMENT "TEMP=${TEST_TEMP_DIR};TMP=${TEST_TEMP_DIR}"
+        )
+    endif()
 endforeach()
 
 #[[
