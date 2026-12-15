@@ -110,7 +110,11 @@ NewInstanceDialog::NewInstanceDialog(const QString& initialGroup,
     // move this below.
     m_buttons = new QDialogButtonBox(QDialogButtonBox::Help | QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
 
-    m_container = new PageContainer(this, {}, this);
+    // Avoid opening CustomPage first: its version list load shows an error popup when offline.
+    // Modrinth links are switched to below, once the search term has been set.
+    const QString defaultPage = url.isEmpty() ? QString() : QStringLiteral("import");
+
+    m_container = new PageContainer(this, defaultPage, this);
     m_container->useSidebarStyle(false);
     m_container->setSizePolicy(QSizePolicy::Policy::Preferred, QSizePolicy::Policy::Expanding);
     m_container->layout()->setContentsMargins(0, 0, 0, 0);
