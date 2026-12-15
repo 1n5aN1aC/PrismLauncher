@@ -1,13 +1,13 @@
 <p align="center">
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo-darkmode.svg">
-  <source media="(prefers-color-scheme: light)" srcset="/program_info/org.prismlauncher.PrismLauncher.logo.svg">
-  <img alt="Prism Launcher" src="/program_info/org.prismlauncher.PrismLauncher.logo.svg" width="40%">
+  <source media="(prefers-color-scheme: dark)" srcset="/program_info/org.apocalypsemc.ApocalypseMC.svg">
+  <source media="(prefers-color-scheme: light)" srcset="/program_info/org.apocalypsemc.ApocalypseMC.svg">
+  <img alt="ApocalypseMC" src="/program_info/org.apocalypsemc.ApocalypseMC.svg" width="40%">
 </picture>
 </p>
 
 <p align="center">
-  ApocalypseMC is a custom launcher for Minecraft that allows you to do everythng you would with MultiMC or Prism Lancher, but still operate after the end of the world.<br />
+  ApocalypseMC is a custom launcher for Minecraft that allows you to do everything you would with MultiMC or Prism Launcher, but still operate after the end of the world.<br />
   <br />This is a <b>fork</b> of the Prism Launcher / MultiMC Launcher projects and is <b>not</b> endorsed by them.
 </p>
 
