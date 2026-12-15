@@ -97,27 +97,7 @@ void AutoInstallJava::executeTask()
         return;
     }
     if (!autoDownload) {
-        auto* javas = APPLICATION->javalist();
-        m_current_task = javas->getLoadTask();
-        connect(m_current_task.get(), &Task::finished, this, [this, javas, packProfile] {
-            for (auto i = 0; i < javas->count(); i++) {
-                auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
-                if (java && packProfile->getProfile()->getCompatibleJavaMajors().contains(java->id.major())) {
-                    if (!java->is_64bit) {
-                        emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
-                    }
-                    setJavaPath(java->path);
-                    return;
-                }
-            }
-            emit logLine(tr("No compatible Java version was found. Using the default one."), MessageLevel::Warning);
-            emitSucceeded();
-        });
-        connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
-        connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
-        connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
-        connect(m_current_task.get(), &Task::details, this, &AutoInstallJava::setDetails);
-        emit progressReportingRequest();
+        useLocalJava();
         return;
     }
     if (m_supported_arch.isEmpty()) {
@@ -151,12 +131,13 @@ void AutoInstallJava::executeTask()
     m_current_task = versionList->getLoadTask();
     connect(m_current_task.get(), &Task::succeeded, this, &AutoInstallJava::tryNextMajorJava);
     connect(m_current_task.get(), &Task::failed, this, [this, wantedJavaPath](const QString& reason) {
-        // Don't always hard-error when we're checking for an update, since we can proceed with the currently installed Java version
+        // Don't always hard-error when we're checking for an update or offline, since we can proceed with local Java
         if (m_shouldCheckForUpdate && QFileInfo::exists(wantedJavaPath)) {
             emit logLine(tr("Unable to check for Java updates: %1").arg(reason), MessageLevel::Warning);
             setJavaPathFromPartial();
         } else {
-            emitFailed(reason);
+            emit logLine(tr("Unable to download Java metadata (%1); falling back to local Java.").arg(reason), MessageLevel::Warning);
+            useLocalJava();
         }
     });
     connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
@@ -166,6 +147,32 @@ void AutoInstallJava::executeTask()
     if (!m_current_task->isRunning()) {
         m_current_task->start();
     }
+    emit progressReportingRequest();
+}
+
+void AutoInstallJava::useLocalJava()
+{
+    auto* packProfile = m_instance->getPackProfile();
+    auto* javas = APPLICATION->javalist();
+    m_current_task = javas->getLoadTask();
+    connect(m_current_task.get(), &Task::finished, this, [this, javas, packProfile] {
+        for (auto i = 0; i < javas->count(); i++) {
+            auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
+            if (java && packProfile->getProfile()->getCompatibleJavaMajors().contains(java->id.major())) {
+                if (!java->is_64bit) {
+                    emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
+                }
+                setJavaPath(java->path);
+                return;
+            }
+        }
+        emit logLine(tr("No compatible Java version was found. Using the default one."), MessageLevel::Warning);
+        emitSucceeded();
+    });
+    connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
+    connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
+    connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
+    connect(m_current_task.get(), &Task::details, this, &AutoInstallJava::setDetails);
     emit progressReportingRequest();
 }
 
@@ -278,8 +285,7 @@ void AutoInstallJava::tryNextMajorJava()
         emit logLine(
             tr("No versions of Java were found for your operating system: %1-%2").arg(SysInfo::currentSystem(), SysInfo::useQTForArch()),
             MessageLevel::Warning);
-        emit logLine(tr("No compatible version of Java was found. Using the default one."), MessageLevel::Warning);
-        emitSucceeded();
+        useLocalJava();
         return;
     }
     auto majorJavaVersion = majorJavaVersions[m_majorJavaVersionIndex];
