@@ -1315,7 +1315,11 @@ bool Application::createSetupWizard()
 bool Application::updaterEnabled()
 {
 #if defined(Q_OS_MACOS)
+#if defined(SPARKLE_ENABLED)
     return BuildConfig.UPDATER_ENABLED;
+#else
+    return false;
+#endif
 #else
     return BuildConfig.UPDATER_ENABLED && QFileInfo(FS::PathCombine(m_rootPath, updaterBinaryName())).isFile();
 #endif
