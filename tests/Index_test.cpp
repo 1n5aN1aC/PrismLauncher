@@ -33,6 +33,14 @@ class IndexTest : public QObject {
         windex.merge(std::shared_ptr<Meta::Index>(new Meta::Index({ std::make_shared<Meta::VersionList>("list6") })));
         QCOMPARE(windex.lists().size(), 6);
     }
+
+    void test_getLoadedVersion_offline_synchronous()
+    {
+        Meta::Index windex;
+        auto ver = windex.getLoadedVersion("nonexistent.uid", "1.0.0", Net::Mode::Offline);
+        QVERIFY(ver != nullptr);
+        QCOMPARE(ver->status(), Meta::BaseEntity::LoadStatus::NotLoaded);
+    }
 };
 
 QTEST_GUILESS_MAIN(IndexTest)

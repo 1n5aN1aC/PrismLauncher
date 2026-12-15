@@ -366,6 +366,11 @@ QString PackProfile::lastUpdateError() const
     return d->lastUpdateError;
 }
 
+Net::Mode PackProfile::defaultNetMode()
+{
+    return APPLICATION->settings()->get("OfflineMode").toBool() ? Net::Mode::Offline : Net::Mode::Online;
+}
+
 void PackProfile::resolve(Net::Mode netmode)
 {
     d->lastUpdateError.clear();
@@ -999,7 +1004,7 @@ bool PackProfile::setComponentVersion(const QString& uid, const QString& version
 
             if (important) {
                 component->setUpdateAction(UpdateAction{ UpdateActionImportantChanged{ oldVersion } });
-                resolve(Net::Mode::Online);
+                resolve(defaultNetMode());
             }
 
             return true;

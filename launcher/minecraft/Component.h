@@ -10,6 +10,7 @@
 #include "QObjectPtr.h"
 #include "meta/JsonFormat.h"
 #include "modplatform/ModIndex.h"
+#include "net/Mode.h"
 
 class PackProfile;
 class LaunchProfile;
@@ -94,7 +95,7 @@ class Component : public QObject, public ProblemProvider {
 
     void updateCachedData();
 
-    void waitLoadMeta();
+    void waitLoadMeta(Net::Mode mode = Net::Mode::Online);
 
     void setUpdateAction(const UpdateAction& action);
     void clearUpdateAction();

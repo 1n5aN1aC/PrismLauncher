@@ -622,14 +622,14 @@ void ComponentUpdateTask::performUpdateActions()
                 overload{ [](const UpdateActionNone&) {
                              // noop
                          },
-                          [&component, &instance](const UpdateActionChangeVersion& cv) {
+                          [this, &component, &instance](const UpdateActionChangeVersion& cv) {
                               qCDebug(instanceProfileResolveC) << instance->name() << "|"
                                                                << "UpdateActionChangeVersion" << component->getID() << ":"
                                                                << component->getVersion() << "change to" << cv.targetVersion;
                               component->setVersion(cv.targetVersion);
-                              component->waitLoadMeta();
+                              component->waitLoadMeta(d->netmode);
                           },
-                          [&component, &instance](const UpdateActionLatestRecommendedCompatible& lrc) {
+                          [this, &component, &instance](const UpdateActionLatestRecommendedCompatible& lrc) {
                               qCDebug(instanceProfileResolveC)
                                   << instance->name() << "|"
                                   << "UpdateActionLatestRecommendedCompatible" << component->getID() << ":" << component->getVersion()
@@ -643,7 +643,7 @@ void ComponentUpdateTask::performUpdateActions()
                                   }
                                   if (recommended) {
                                       component->setVersion(recommended->version());
-                                      component->waitLoadMeta();
+                                      component->waitLoadMeta(d->netmode);
                                       return;
                                   } else {
                                       component->addComponentProblem(ProblemSeverity::Error,
@@ -667,7 +667,8 @@ void ComponentUpdateTask::performUpdateActions()
                                   << instance->name() << "|"
                                   << "UpdateImportantChanged" << component->getID() << ":" << component->getVersion() << "was changed from"
                                   << ic.oldVersion << "updating linked components";
-                              auto oldVersion = APPLICATION->metadataIndex()->getLoadedVersion(component->getID(), ic.oldVersion);
+                              auto oldVersion =
+                                  APPLICATION->metadataIndex()->getLoadedVersion(component->getID(), ic.oldVersion, d->netmode);
                               for (auto oldReq : oldVersion->requiredSet()) {
                                   auto currentlyRequired = component->m_cachedRequires.find(oldReq);
                                   if (currentlyRequired == component->m_cachedRequires.cend()) {

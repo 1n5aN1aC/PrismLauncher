@@ -419,15 +419,24 @@ void Component::updateCachedData()
     }
 }
 
-void Component::waitLoadMeta()
+void Component::waitLoadMeta(Net::Mode mode)
 {
     if (!m_loaded) {
-        if (!m_metaVersion || !m_metaVersion->isLoaded()) {
+        auto isUsable = [&] {
+            return m_metaVersion &&
+                   (m_metaVersion->isLoaded() ||
+                    (mode == Net::Mode::Offline && m_metaVersion->status() != Meta::BaseEntity::LoadStatus::NotLoaded));
+        };
+        if (!isUsable()) {
             // wait for the loaded version from meta
-            m_metaVersion = APPLICATION->metadataIndex()->getLoadedVersion(m_uid, m_version);
+            m_metaVersion = APPLICATION->metadataIndex()->getLoadedVersion(m_uid, m_version, mode);
         }
-        m_loaded = true;
-        updateCachedData();
+        if (isUsable()) {
+            m_loaded = true;
+            updateCachedData();
+        } else {
+            addComponentProblem(ProblemSeverity::Error, tr("Could not load metadata for %1 %2.").arg(getName(), m_version));
+        }
     }
 }
 

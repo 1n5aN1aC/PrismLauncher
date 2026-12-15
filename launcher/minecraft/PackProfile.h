@@ -109,6 +109,9 @@ class PackProfile : public QAbstractListModel {
     // reload all components, resolve dependencies
     void resolve(Net::Mode netmode);
 
+    /// returns Net::Mode::Offline when OfflineMode is enabled in settings, otherwise Net::Mode::Online
+    static Net::Mode defaultNetMode();
+
     /// get current running task...
     Task::Ptr getCurrentTask();
     QString lastUpdateError() const;

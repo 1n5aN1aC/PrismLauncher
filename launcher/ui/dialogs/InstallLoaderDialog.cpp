@@ -197,12 +197,12 @@ bool InstallLoaderDialog::resolveLoaderConflicts(InstallLoaderPage* page)
             continue;
         if (disableButton && clicked == disableButton) {
             conflict->setEnabled(false);
-            profile->resolve(Net::Mode::Online);
+            profile->resolve(PackProfile::defaultNetMode());
             continue;
         }
         if (uninstallButton && clicked == uninstallButton) {
             profile->remove(conflict->getID());
-            profile->resolve(Net::Mode::Online);
+            profile->resolve(PackProfile::defaultNetMode());
             continue;
         }
         return false;
@@ -226,7 +226,7 @@ void InstallLoaderDialog::done(int result)
             if (auto component = profile->getComponent(page->id())) {
                 component->setEnabled(true);
             }
-            profile->resolve(Net::Mode::Online);
+            profile->resolve(PackProfile::defaultNetMode());
         }
     }
 

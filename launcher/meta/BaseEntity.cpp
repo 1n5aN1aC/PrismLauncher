@@ -111,12 +111,15 @@ void BaseEntityLoadTask::executeTask()
                 m_entity->m_fileSha256 = Hashing::hash(fileData, Hashing::Algorithm::Sha256);
             }
 
-            // on online the hash needs to match
+            // on online the hash needs to match; keep the existing cached file intact until
+            // a replacement download succeeds and atomically commits over it
             const auto& expected = m_entity->m_sha256;
             const auto& actual = m_entity->m_fileSha256;
             hashMatches = expected == actual;
             if (m_mode == Net::Mode::Online && !m_entity->m_sha256.isEmpty() && !hashMatches) {
-                return std::unexpected(QString("Checksum mismatch, expected sha256: %1, got: %2").arg(expected, actual));
+                qWarning() << QString("Checksum mismatch for %1, expected sha256: %2, got: %3; refreshing from remote")
+                                  .arg(fname, expected, actual);
+                return {};
             }
 
             // load local file
@@ -132,6 +135,8 @@ void BaseEntityLoadTask::executeTask()
             // just make sure it's gone and we never consider it again.
             FS::deletePath(fname);
             m_entity->m_loadStatus = BaseEntity::LoadStatus::NotLoaded;
+            m_entity->m_fileSha256.clear();
+            hashMatches = false;
         }
     }
     // if we need remote update, run the update task
@@ -149,8 +154,9 @@ void BaseEntityLoadTask::executeTask()
     m_task.reset(new NetJob(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network()));
     auto url = m_entity->url();
     auto entry = APPLICATION->metacache()->resolveEntry("meta", m_entity->localFilename());
-    if (m_forceReload) {
-        // clear validators so manual refreshes fetch a fresh body
+    if (m_forceReload || (!m_entity->m_sha256.isEmpty() && !hashMatches) || m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded) {
+        // clear validators so refreshes, hash mismatches, or unloaded entities fetch a full body
+        // instead of accepting a 304 Not Modified that would skip ChecksumValidator/ParsingValidator
         entry->setETag({});
         entry->setRemoteChangedTimestamp({});
     }

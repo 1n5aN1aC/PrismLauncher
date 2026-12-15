@@ -158,6 +158,8 @@ VersionPage::VersionPage(MinecraftInstance* inst, QWidget* parent)
     connect(smodel, &QItemSelectionModel::currentChanged, this, &VersionPage::versionCurrent);
     connect(smodel, &QItemSelectionModel::currentChanged, this, &VersionPage::packageCurrent);
     connect(m_profile, &PackProfile::minecraftChanged, this, &VersionPage::updateVersionControls);
+    connect(APPLICATION->settings()->getSetting("OfflineMode").get(), &Setting::SettingChanged, this,
+            &VersionPage::updateVersionControls);
     updateVersionControls();
     preselect(0);
     connect(ui->packageView, &QWidget::customContextMenuRequested, this, &VersionPage::showContextMenu);
@@ -234,11 +236,12 @@ void VersionPage::updateButtons(int row)
     ui->actionEdit->setEnabled(patch && patch->isCustom());
     ui->actionCustomize->setEnabled(patch && patch->isCustomizable());
     ui->actionRevert->setEnabled(patch && patch->isRevertible());
+    ui->actionDownload_All->setEnabled(!APPLICATION->settings()->get("OfflineMode").toBool());
 }
 
 bool VersionPage::reloadPackProfile()
 {
-    auto result = m_profile->reload(Net::Mode::Online);
+    auto result = m_profile->reload(PackProfile::defaultNetMode());
     if (!result) {
         QMessageBox::critical(this, tr("Error"), result.error());
     }
@@ -396,12 +399,18 @@ void VersionPage::on_actionChange_version_triggered()
         }
     }
     m_profile->setComponentVersion(uid, vselect.selectedVersion()->descriptor(), important);
-    m_profile->resolve(Net::Mode::Online);
+    m_profile->resolve(PackProfile::defaultNetMode());
     m_container->refreshContainer();
 }
 
 void VersionPage::on_actionDownload_All_triggered()
 {
+    if (APPLICATION->settings()->get("OfflineMode").toBool()) {
+        CustomMessageBox::selectable(this, tr("Error"), tr("Cannot download files while Offline Mode is enabled."), QMessageBox::Warning)
+            ->show();
+        return;
+    }
+
     if (APPLICATION->accounts()->count() <= 0) {
         CustomMessageBox::selectable(this, tr("Error"),
                                      tr("Cannot download Minecraft or update instances unless you have at least "
