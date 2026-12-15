@@ -37,10 +37,10 @@ Task::Ptr VersionList::getLoadTask(bool forceReload)
     const bool offline = APPLICATION->settings()->get("OfflineMode").toBool();
     const auto mode = offline ? Net::Mode::Offline : Net::Mode::Online;
     const bool effectiveForceReload = forceReload || (!offline && m_loadedOffline);
-    m_loadedOffline = offline;
     auto loadTask = makeShared<SequentialTask>(tr("Load meta for %1", "This is for the task name that loads the meta index.").arg(m_uid));
     loadTask->addTask(APPLICATION->metadataIndex()->loadTask(mode, effectiveForceReload));
     loadTask->addTask(this->loadTask(mode, effectiveForceReload));
+    connect(loadTask.get(), &Task::succeeded, this, [this, offline] { m_loadedOffline = offline; });
     return loadTask;
 }
 

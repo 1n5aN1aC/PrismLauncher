@@ -63,6 +63,8 @@ class NetJob : public ConcurrentTask {
     auto getFailedFiles() -> QList<QString>;
     void setAskRetry(bool askRetry);
 
+    static uint64_t connectivityFailureCount();
+
    public slots:
     // Qt can't handle auto at the start for some reason?
     bool abort() override;

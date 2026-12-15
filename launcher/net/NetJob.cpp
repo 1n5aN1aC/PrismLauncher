@@ -35,6 +35,7 @@
  *      limitations under the License.
  */
 
+#include <atomic>
 #include "NetJob.h"
 #include <QNetworkReply>
 #include "net/Request.h"
@@ -165,20 +166,35 @@ void NetJob::updateState()
                   .arg(QString::number(m_doing.count()), QString::number(m_done.count()), QString::number(totalSize())));
 }
 
+namespace {
+std::atomic<uint64_t> s_connectivityFailureCount{ 0 };
+}
+
+uint64_t NetJob::connectivityFailureCount()
+{
+    return s_connectivityFailureCount.load(std::memory_order_relaxed);
+}
+
 bool NetJob::isOnline()
 {
     return std::ranges::any_of(getFailedActions(), [](const auto& job) {
         auto err = job->error();
         // check some errors that are usually associated with the lack of internet
-        return err != QNetworkReply::HostNotFoundError && err != QNetworkReply::NetworkSessionFailedError;
+        return err != QNetworkReply::HostNotFoundError && err != QNetworkReply::NetworkSessionFailedError &&
+               err != QNetworkReply::TemporaryNetworkFailureError;
     });
 }
 
 void NetJob::emitFailed(QString reason)
 {
+    const bool online = isOnline();
+    if (!getFailedActions().isEmpty() && !online) {
+        s_connectivityFailureCount.fetch_add(1, std::memory_order_relaxed);
+    }
+
 #ifdef LAUNCHER_APPLICATION
 
-    if (APPLICATION_DYN && m_askRetry && isOnline()) {
+    if (APPLICATION_DYN && m_askRetry && online) {
         auto failed = getFailedActions();
         QWidget* activeWindow = QApplication::activeWindow();
         auto* dialog = new NetworkJobFailedDialog(objectName(), m_try, m_done.size(), failed.size(), activeWindow);
@@ -190,12 +206,12 @@ void NetJob::emitFailed(QString reason)
 
         dialog->open();
 
-        connect(dialog, &QDialog::finished, this, [this, reason = std::move(reason)](int result) {
+        connect(dialog, &QDialog::finished, this, [this](int result) {
             if (result == QDialog::Accepted) {
                 m_maxTries++;
                 executeNextSubTask();
             } else {
-                ConcurrentTask::emitFailed(reason);
+                emitAborted();
             }
         });
 

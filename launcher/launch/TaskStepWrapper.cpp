@@ -14,6 +14,7 @@
  */
 
 #include "TaskStepWrapper.h"
+#include "net/NetJob.h"
 #include "tasks/Task.h"
 
 void TaskStepWrapper::executeTask()
@@ -30,6 +31,7 @@ void TaskStepWrapper::executeTask()
 
 void TaskStepWrapper::proceed()
 {
+    m_connectivityFailuresBefore = NetJob::connectivityFailureCount();
     m_task->start();
 }
 
@@ -42,6 +44,7 @@ void TaskStepWrapper::updateFinished()
         if (m_task->getState() == State::AbortedByUser) {
             m_abortedByUser = true;
         }
+        m_failedDueToConnectivity = !m_abortedByUser && (NetJob::connectivityFailureCount() != m_connectivityFailuresBefore);
         QString reason = tr("Instance update failed because: %1\n\n").arg(m_task->failReason());
         m_task.reset();
         emit logLine(reason, MessageLevel::Fatal);

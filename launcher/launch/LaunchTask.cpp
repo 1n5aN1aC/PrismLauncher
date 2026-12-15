@@ -114,7 +114,8 @@ void LaunchTask::onStepFinished()
         if (step->getState() == Task::State::AbortedByUser || (wrapper && wrapper->wasAbortedByUser())) {
             m_abortedByUser = true;
         }
-        m_failedStepAllowsOfflineFallback = !m_abortedByUser && wrapper && wrapper->offlineFallbackEligible();
+        m_failedStepAllowsOfflineFallback =
+            !m_abortedByUser && wrapper && wrapper->offlineFallbackEligible() && wrapper->failedDueToConnectivity();
         finalizeSteps(false, step->failReason());
     }
 }
