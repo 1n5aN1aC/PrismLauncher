@@ -1,4 +1,4 @@
-<RCC>
+﻿<RCC>
     <qresource prefix="/icons/breeze_dark">
         <file>index.theme</file>
         <file>scalable/about.svg</file>
@@ -21,7 +21,6 @@
         <file>scalable/minecraft.svg</file>
         <file>scalable/matrix.svg</file>
         <file>scalable/new.svg</file>
-        <file>scalable/news.svg</file>
         <file>scalable/notes.svg</file>
         <file>scalable/proxy.svg</file>
         <file>scalable/reddit-alien.svg</file>

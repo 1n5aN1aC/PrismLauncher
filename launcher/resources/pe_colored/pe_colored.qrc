@@ -1,4 +1,4 @@
-<!DOCTYPE RCC>
+﻿<!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/icons/pe_colored">
         <file>index.theme</file>
@@ -20,7 +20,6 @@
         <file>scalable/log.svg</file>
         <file>scalable/minecraft.svg</file>
         <file>scalable/new.svg</file>
-        <file>scalable/news.svg</file>
         <file>scalable/notes.svg</file>
         <file>scalable/proxy.svg</file>
         <file>scalable/refresh.svg</file>

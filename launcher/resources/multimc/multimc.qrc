@@ -1,4 +1,4 @@
-<!DOCTYPE RCC>
+﻿<!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/icons/multimc">
         <file>index.theme</file>
@@ -100,12 +100,6 @@
         <file>64x64/help.png</file>
 
         <!-- Open news. Our own. -->
-        <file>scalable/news.svg</file>
-        <file>16x16/news.png</file>
-        <file>22x22/news.png</file>
-        <file>32x32/news.png</file>
-        <file>48x48/news.png</file>
-        <file>64x64/news.png</file>
 
         <!-- Bad status. Our own. -->
         <file>16x16/status-bad.png</file>
@@ -235,7 +229,7 @@
         <!-- discord logo icon thing. from discord. traced from bitmap -->
         <file>scalable/discord.svg</file>
 
-        <!-- flat instance icons CC BY-SA 4.0, Santiago Cézar -->
+        <!-- flat instance icons CC BY-SA 4.0, Santiago CÃ©zar -->
         <file>scalable/instances/chicken.svg</file>
         <file>scalable/instances/creeper.svg</file>
         <file>scalable/instances/enderpearl.svg</file>
