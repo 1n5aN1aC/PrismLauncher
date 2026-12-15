@@ -337,9 +337,10 @@ Result<> PackProfile::reload(Net::Mode netmode)
 
         // https://github.com/PrismLauncher/PrismLauncher/issues/5209
         // FIXME: HACK HACK HACK
-        disconnect(d->m_updateTask.get(), &ComponentUpdateTask::aborted, nullptr, nullptr);
-        d->m_updateTask->abort();
+        auto updateTask = d->m_updateTask;
         d->m_updateTask.reset();
+        disconnect(updateTask.get(), nullptr, this, nullptr);
+        updateTask->abort();
     }
 
     // flush any scheduled saves to not lose state

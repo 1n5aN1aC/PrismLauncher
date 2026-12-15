@@ -1,5 +1,6 @@
 #include "ComponentUpdateTask.h"
 #include <algorithm>
+#include <utility>
 
 #include "Component.h"
 #include "ComponentUpdateTask_p.h"
@@ -54,7 +55,7 @@ ComponentUpdateTask::~ComponentUpdateTask() {}
 bool ComponentUpdateTask::canAbort() const
 {
     for (const auto& status : d->remoteLoadStatusList) {
-        if (status.task && !status.task->canAbort()) {
+        if (!status.finished && status.task && !status.task->canAbort()) {
             return false;
         }
     }
@@ -64,10 +65,27 @@ bool ComponentUpdateTask::canAbort() const
 
 bool ComponentUpdateTask::abort()
 {
+    auto statusList = std::exchange(d->remoteLoadStatusList, {});
+    d->remoteTasksInProgress = 0;
+
+    for (const auto& status : statusList) {
+        if (status.task) {
+            disconnect(status.task.get(), nullptr, this, nullptr);
+        }
+    }
+
     bool aborted = true;
-    for (const auto& status : d->remoteLoadStatusList) {
-        if (status.task && !status.task->abort()) {
+    for (const auto& status : statusList) {
+        if (!status.finished && status.task && status.task->isRunning() && !status.task->abort()) {
             aborted = false;
+        }
+    }
+
+    if (isRunning()) {
+        if (aborted) {
+            emitAborted();
+        } else {
+            emitFailed(tr("Failed to abort all component metadata load tasks."));
         }
     }
 
@@ -746,7 +764,7 @@ void ComponentUpdateTask::finalizeComponents()
 
 void ComponentUpdateTask::remoteLoadSucceeded(size_t taskIndex)
 {
-    if (static_cast<size_t>(d->remoteLoadStatusList.size()) < taskIndex) {
+    if (static_cast<size_t>(d->remoteLoadStatusList.size()) <= taskIndex) {
         qCWarning(instanceProfileResolveC) << "Got task index outside of results" << taskIndex;
         return;
     }
@@ -773,7 +791,7 @@ void ComponentUpdateTask::remoteLoadSucceeded(size_t taskIndex)
 
 void ComponentUpdateTask::remoteLoadFailed(size_t taskIndex, const QString& msg)
 {
-    if (static_cast<size_t>(d->remoteLoadStatusList.size()) < taskIndex) {
+    if (static_cast<size_t>(d->remoteLoadStatusList.size()) <= taskIndex) {
         qCWarning(instanceProfileResolveC) << "Got task index outside of results" << taskIndex;
         return;
     }
