@@ -99,8 +99,6 @@
         <file>48x48/help.png</file>
         <file>64x64/help.png</file>
 
-        <!-- Open news. Our own. -->
-
         <!-- Bad status. Our own. -->
         <file>16x16/status-bad.png</file>
         <file>24x24/status-bad.png</file>
