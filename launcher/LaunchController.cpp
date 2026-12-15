@@ -397,12 +397,14 @@ void LaunchController::launchInstance()
     // Prepend Online and Auth Status
     QString online_mode;
     if (m_actualLaunchMode == LaunchMode::Normal) {
-        online_mode = "online";
+        online_mode = m_accountToUse->accountType() == AccountType::Offline ? "offline-account" : "online";
 
-        // Prepend Server Status
-        const QStringList servers = { "login.microsoftonline.com", "session.minecraft.net", "textures.minecraft.net", "api.mojang.com" };
+        if (m_accountToUse->accountType() != AccountType::Offline) {
+            // Prepend Server Status
+            const QStringList servers = { "login.microsoftonline.com", "session.minecraft.net", "textures.minecraft.net", "api.mojang.com" };
 
-        m_launcher->prependStep(makeShared<PrintServers>(m_launcher, servers));
+            m_launcher->prependStep(makeShared<PrintServers>(m_launcher, servers));
+        }
     } else {
         online_mode = m_actualLaunchMode == LaunchMode::Demo ? "demo" : "offline";
     }
