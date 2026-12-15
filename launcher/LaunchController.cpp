@@ -206,10 +206,8 @@ LaunchDecision LaunchController::decideLaunchMode()
             reauthReason = tr("'%1' no longer exists on the servers").arg(accountToCheck->profileName());
             break;
         default:
-            m_actualLaunchMode =
-                (state == AccountState::Online && m_wantedLaunchMode == LaunchMode::Normal)
-                    ? LaunchMode::Normal
-                    : LaunchMode::Offline;
+            const bool canLaunchOnline = state == AccountState::Online && m_wantedLaunchMode == LaunchMode::Normal;
+            m_actualLaunchMode = canLaunchOnline ? LaunchMode::Normal : LaunchMode::Offline;
             return LaunchDecision::Continue;  // All good to go
     }
 
@@ -425,7 +423,8 @@ void LaunchController::launchInstance()
 
         if (m_accountToUse->accountType() != AccountType::Offline) {
             // Prepend Server Status
-            const QStringList servers = { "login.microsoftonline.com", "session.minecraft.net", "textures.minecraft.net", "api.mojang.com" };
+            const QStringList servers = { "login.microsoftonline.com", "session.minecraft.net", "textures.minecraft.net",
+                                          "api.mojang.com" };
 
             m_launcher->prependStep(makeShared<PrintServers>(m_launcher, servers));
         }
