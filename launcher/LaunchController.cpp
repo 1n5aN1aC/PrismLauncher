@@ -199,7 +199,10 @@ LaunchDecision LaunchController::decideLaunchMode()
             break;
         default:
             m_actualLaunchMode =
-                state == AccountState::Online && m_wantedLaunchMode == LaunchMode::Normal ? LaunchMode::Normal : LaunchMode::Offline;
+                (accountToCheck->accountType() != AccountType::Offline && state == AccountState::Online &&
+                 m_wantedLaunchMode == LaunchMode::Normal)
+                    ? LaunchMode::Normal
+                    : LaunchMode::Offline;
             return LaunchDecision::Continue;  // All good to go
     }
 
@@ -319,7 +322,7 @@ void LaunchController::login()
             }
         }
 
-        if (m_actualLaunchMode == LaunchMode::Offline && m_accountToUse->accountType() != AccountType::Offline) {
+        if (m_actualLaunchMode == LaunchMode::Offline) {
             bool ok = false;
             QString name = m_offlineName;
             if (name.isEmpty()) {

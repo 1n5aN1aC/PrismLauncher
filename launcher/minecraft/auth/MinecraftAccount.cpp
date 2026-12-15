@@ -293,7 +293,7 @@ void MinecraftAccount::incrementUses()
 
 QUuid MinecraftAccount::uuidFromUsername(QString username)
 {
-    auto input = QString("Player:%1").arg(username).toUtf8();
+    auto input = QString("OfflinePlayer:%1").arg(username).toUtf8();
 
     // basically a reimplementation of Java's UUID#nameUUIDFromBytes
     QByteArray digest = QCryptographicHash::hash(input, QCryptographicHash::Md5);
