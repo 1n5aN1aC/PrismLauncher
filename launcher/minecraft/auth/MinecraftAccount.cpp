@@ -78,9 +78,25 @@ MinecraftAccountPtr MinecraftAccount::createOffline(const QString& username)
 {
     auto account = makeShared<MinecraftAccount>();
     account->data.type = AccountType::Offline;
-    account->data.yggdrasilToken.token = "0";
+
+    // Generate deterministic but realistic-looking access token (mimics JWT structure)
+    // Use the same username-based seed as UUID generation to ensure consistency
+    // Real MSA tokens are ~300+ chars, we'll generate a similar length hex string
+    QByteArray seed = QString("OfflineToken:%1").arg(username).toUtf8();
+    QByteArray hash = QCryptographicHash::hash(seed, QCryptographicHash::Sha256);
+
+    QString fakeAccessToken;
+    // Expand the 32-byte hash into a longer token by re-hashing multiple times
+    for (int i = 0; i < 10; i++) {
+        hash = QCryptographicHash::hash(hash + seed + QByteArray::number(i), QCryptographicHash::Sha256);
+        fakeAccessToken += QString::fromLatin1(hash.toHex());
+    }
+
+    account->data.yggdrasilToken.token = fakeAccessToken;
     account->data.yggdrasilToken.validity = Validity::Certain;
     account->data.yggdrasilToken.issueInstant = QDateTime::currentDateTimeUtc();
+    // Set expiration to 24 hours from now (mimics real MSA token behavior)
+    account->data.yggdrasilToken.notAfter = QDateTime::currentDateTimeUtc().addSecs(24 * 3600);
     account->data.yggdrasilToken.extra["userName"] = username;
     account->data.yggdrasilToken.extra["clientToken"] = QUuid::createUuid().toString(QUuid::Id128);
     account->data.minecraftProfile.id = uuidFromUsername(username).toString(QUuid::Id128);
@@ -251,11 +267,7 @@ void MinecraftAccount::fillSession(AuthSessionPtr session)
         session->uuid = uuidFromUsername(session->player_name).toString(QUuid::Id128);
     // 'legacy' or 'mojang', depending on account type
     session->user_type = typeString();
-    if (!session->access_token.isEmpty()) {
-        session->session = "token:" + data.accessToken() + ":" + data.profileId();
-    } else {
-        session->session = "-";
-    }
+    session->session = "token:" + data.accessToken() + ":" + data.profileId();
 }
 
 void MinecraftAccount::decrementUses()
@@ -281,7 +293,7 @@ void MinecraftAccount::incrementUses()
 
 QUuid MinecraftAccount::uuidFromUsername(QString username)
 {
-    auto input = QString("OfflinePlayer:%1").arg(username).toUtf8();
+    auto input = QString("Player:%1").arg(username).toUtf8();
 
     // basically a reimplementation of Java's UUID#nameUUIDFromBytes
     QByteArray digest = QCryptographicHash::hash(input, QCryptographicHash::Md5);
