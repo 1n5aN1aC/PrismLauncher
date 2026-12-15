@@ -360,8 +360,14 @@ Task::Ptr PackProfile::getCurrentTask()
     return d->m_updateTask;
 }
 
+QString PackProfile::lastUpdateError() const
+{
+    return d->lastUpdateError;
+}
+
 void PackProfile::resolve(Net::Mode netmode)
 {
+    d->lastUpdateError.clear();
     auto updateTask = new ComponentUpdateTask(ComponentUpdateTask::Mode::Resolution, netmode, this);
     d->m_updateTask.reset(updateTask);
     connect(updateTask, &ComponentUpdateTask::succeeded, this, &PackProfile::updateSucceeded);
@@ -373,6 +379,7 @@ void PackProfile::resolve(Net::Mode netmode)
 void PackProfile::updateSucceeded()
 {
     qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Component list update/resolve task succeeded";
+    d->lastUpdateError.clear();
     d->m_updateTask.reset();
     invalidateLaunchProfile();
 }
@@ -380,6 +387,7 @@ void PackProfile::updateSucceeded()
 void PackProfile::updateFailed(const QString& error)
 {
     qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Component list update/resolve task failed. Reason:" << error;
+    d->lastUpdateError = error;
     d->m_updateTask.reset();
     invalidateLaunchProfile();
 }

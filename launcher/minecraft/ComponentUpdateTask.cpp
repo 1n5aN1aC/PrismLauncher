@@ -239,7 +239,7 @@ void ComponentUpdateTask::loadComponents()
         case LoadResult::LoadedLocal: {
             // Everything got loaded. Advance to dependency resolution.
             performUpdateActions();
-            resolveDependencies(d->mode == Mode::Launch || d->netmode == Net::Mode::Offline);
+            resolveDependencies(d->mode == Mode::Launch);
             return;
         }
         case LoadResult::RequiresRemote: {

@@ -24,6 +24,10 @@ void MinecraftLoadAndCheck::executeTask()
     m_task = components->getCurrentTask();
 
     if (!m_task) {
+        if (auto err = components->lastUpdateError(); !err.isEmpty()) {
+            emitFailed(err);
+            return;
+        }
         emitSucceeded();
         return;
     }

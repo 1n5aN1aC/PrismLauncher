@@ -111,6 +111,7 @@ class PackProfile : public QAbstractListModel {
 
     /// get current running task...
     Task::Ptr getCurrentTask();
+    QString lastUpdateError() const;
 
     std::shared_ptr<LaunchProfile> getProfile() const;
 
