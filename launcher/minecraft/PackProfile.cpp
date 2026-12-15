@@ -1088,7 +1088,11 @@ bool PackProfile::updateLatestMinecraft(bool onlyRelease)
         return false;
     }
 
+    list->waitToLoad();
     auto latest = list->getLatest(onlyRelease);
+    if (!latest) {
+        return false;
+    }
 
     if (oldVersion != latest->descriptor()) {
         qDebug() << "Change" << uid << "to" << latest.get();

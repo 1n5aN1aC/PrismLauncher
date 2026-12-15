@@ -127,18 +127,24 @@ static LoadResult loadComponent(ComponentPtr component, Task::Ptr& loadTask, Net
     } else {
         auto metaVersion = APPLICATION->metadataIndex()->get(component->m_uid, component->m_version);
         component->m_metaVersion = metaVersion;
-        if (metaVersion->isLoaded()) {
+        auto isUsable = [&] {
+            return metaVersion->isLoaded() ||
+                   (netmode == Net::Mode::Offline && metaVersion->status() != Meta::BaseEntity::LoadStatus::NotLoaded);
+        };
+        if (isUsable()) {
             component->m_loaded = true;
             result = LoadResult::LoadedLocal;
         } else {
             loadTask = APPLICATION->metadataIndex()->loadVersion(component->m_uid, component->m_version, netmode);
             loadTask->start();
-            if (netmode == Net::Mode::Online)
+            if (netmode == Net::Mode::Online) {
                 result = LoadResult::RequiresRemote;
-            else if (metaVersion->isLoaded())
+            } else if (isUsable()) {
+                component->m_loaded = true;
                 result = LoadResult::LoadedLocal;
-            else
+            } else {
                 result = LoadResult::Failed;
+            }
         }
     }
     return result;
