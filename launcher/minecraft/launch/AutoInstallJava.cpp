@@ -58,15 +58,15 @@
 #include "java/download/SymlinkTask.h"
 #include "tasks/SequentialTask.h"
 #endif
-AutoInstallJava::AutoInstallJava(LaunchTask* parent)
-    : LaunchStep(parent), m_instance(m_parent->instance()), m_supported_arch(SysInfo::getSupportedJavaArchitecture()) {};
+AutoInstallJava::AutoInstallJava(LaunchTask* parent, Net::Mode mode)
+    : LaunchStep(parent), m_instance(m_parent->instance()), m_supported_arch(SysInfo::getSupportedJavaArchitecture()), m_mode(mode) {};
 
 void AutoInstallJava::executeTask()
 {
     auto* settings = m_instance->settings();
 
     const auto autoSwitch = APPLICATION->settings()->get("AutomaticJavaSwitch").toBool();
-    const auto autoDownload = APPLICATION->settings()->get("AutomaticJavaDownload").toBool();
+    const auto autoDownload = m_mode == Net::Mode::Online && APPLICATION->settings()->get("AutomaticJavaDownload").toBool();
     const auto alreadyHasJava = settings->get("OverrideJavaLocation").toBool() && QFileInfo::exists(settings->get("JavaPath").toString());
     // Only auto-update if:
     const auto autoUpdate = APPLICATION->settings()->get("AutomaticJavaUpdate").toBool() &&  // It has been explicitly enabled
@@ -231,6 +231,8 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
                 }
             }
 
+            const bool existedBefore = QFileInfo::exists(FS::PathCombine(finalPath, "bin", JavaUtils::javaExecutable));
+
             switch (java->downloadType) {
                 case Java::DownloadType::Manifest:
                     m_current_task = makeShared<Java::ManifestDownloadTask>(java->url, finalPath, java->checksumType, java->checksumHash);
@@ -239,8 +241,11 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
                     m_current_task = makeShared<Java::ArchiveDownloadTask>(java->url, finalPath, java->checksumType, java->checksumHash);
                     break;
                 case Java::DownloadType::Unknown:
-                    deletePath();
-                    emitFailed(tr("Could not determine Java download type!"));
+                    emit logLine(tr("Could not determine Java download type!"), MessageLevel::Warning);
+                    if (!existedBefore) {
+                        deletePath();
+                    }
+                    tryNextMajorJava();
                     return;
             }
 #if defined(Q_OS_MACOS)
@@ -249,11 +254,17 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
             seq->addTask(makeShared<Java::SymlinkTask>(finalPath));
             m_current_task = seq;
 #endif
-            connect(m_current_task.get(), &Task::failed, this, [this, deletePath](const QString& reason) {
-                deletePath();
-                emitFailed(reason);
+            connect(m_current_task.get(), &Task::failed, this, [this, deletePath, existedBefore](const QString& reason) {
+                emit logLine(tr("Failed to download Java: %1").arg(reason), MessageLevel::Warning);
+                if (!existedBefore) {
+                    deletePath();
+                }
             });
-            connect(m_current_task.get(), &Task::aborted, this, deletePath);
+            connect(m_current_task.get(), &Task::aborted, this, [deletePath, existedBefore] {
+                if (!existedBefore) {
+                    deletePath();
+                }
+            });
             connect(m_current_task.get(), &Task::succeeded, this, [this, name = java->m_name, hash = java->checksumHash] {
                 auto hashes = Json::toMap(APPLICATION->settings()->get("AutomaticJavaHashes").toString());
                 hashes[name] = hash;

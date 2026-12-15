@@ -758,9 +758,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
         m_settings->registerSetting("IgnoreJavaWizard", false);
         auto defaultEnableAutoJava = m_settings->get("JavaPath").toString().isEmpty();
         m_settings->registerSetting("AutomaticJavaSwitch", defaultEnableAutoJava);
-        m_settings->registerSetting("AutomaticJavaDownload", defaultEnableAutoJava);
-        // Enable automatic updates by default if we're downloading Java
-        m_settings->registerSetting("AutomaticJavaUpdate", m_settings->get("AutomaticJavaDownload").toBool());
+        m_settings->registerSetting("AutomaticJavaDownload", false);
+        m_settings->registerSetting("AutomaticJavaUpdate", false);
         // Used to reliably determine the true version of Java currently installed via the options above
         m_settings->registerSetting("AutomaticJavaHashes", "{}");
         m_settings->registerSetting("UserAskedAboutAutomaticJavaDownload", false);
@@ -1234,7 +1233,8 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
 bool Application::createSetupWizard()
 {
     bool javaRequired = [this]() {
-        if (BuildConfig.JAVA_DOWNLOADER_ENABLED && settings()->get("AutomaticJavaDownload").toBool()) {
+        if (settings()->get("AutomaticJavaSwitch").toBool() ||
+            (BuildConfig.JAVA_DOWNLOADER_ENABLED && settings()->get("AutomaticJavaDownload").toBool())) {
             return false;
         }
         bool ignoreJavaWizard = settings()->get("IgnoreJavaWizard").toBool();

@@ -182,7 +182,7 @@ void JavaWizardWidget::initialize()
     m_maxMemSpinBox->setValue(static_cast<int>(m_observedMaxMemory));
     updateThresholds();
     if (BuildConfig.JAVA_DOWNLOADER_ENABLED) {
-        m_autodownloadCheckBox->setChecked(true);
+        m_autodownloadCheckBox->setChecked(s->get("AutomaticJavaDownload").toBool());
     }
 }
 

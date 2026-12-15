@@ -39,13 +39,14 @@
 #include <launch/LaunchTask.h>
 #include "meta/Version.h"
 #include "minecraft/MinecraftInstance.h"
+#include "net/Mode.h"
 #include "tasks/Task.h"
 
 class AutoInstallJava : public LaunchStep {
     Q_OBJECT
 
    public:
-    explicit AutoInstallJava(LaunchTask* parent);
+    explicit AutoInstallJava(LaunchTask* parent, Net::Mode mode);
     ~AutoInstallJava() override = default;
 
     void executeTask() override;
@@ -65,5 +66,6 @@ class AutoInstallJava : public LaunchStep {
 
     qsizetype m_majorJavaVersionIndex = 0;
     const QString m_supported_arch;
+    Net::Mode m_mode = Net::Mode::Online;
     bool m_shouldCheckForUpdate = false;
 };
