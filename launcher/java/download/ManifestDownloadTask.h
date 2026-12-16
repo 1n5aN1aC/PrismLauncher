@@ -30,6 +30,7 @@ class ManifestDownloadTask : public Task {
     virtual ~ManifestDownloadTask() = default;
 
     bool canAbort() const override { return true; }
+    void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
     void executeTask() override;
     virtual bool abort() override;
 
@@ -42,5 +43,6 @@ class ManifestDownloadTask : public Task {
     QString m_checksum_type;
     QString m_checksum_hash;
     Task::Ptr m_task;
+    bool m_askRetry = true;
 };
 }  // namespace Java

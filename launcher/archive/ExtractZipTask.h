@@ -33,7 +33,7 @@ class ExtractZipTask : public Task {
     ExtractZipTask(QString input, QDir outputDir, QString subdirectory = "")
         : m_input(input), m_outputDir(outputDir), m_subdirectory(subdirectory)
     {}
-    virtual ~ExtractZipTask() = default;
+    virtual ~ExtractZipTask();
 
    protected:
     virtual void executeTask() override;

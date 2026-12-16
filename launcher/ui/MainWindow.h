@@ -249,6 +249,7 @@ class MainWindow : public QMainWindow {
     QAction* m_instanceToolBarTopSeparator = nullptr;
     QAction* m_instanceInfoWidget = nullptr;
     QAction* m_catSeparator = nullptr;
+    QAction* m_offlineCacheAction = nullptr;
     QAction* m_offlineModeAction = nullptr;
     QWidgetAction* m_offlineModeWidgetAction = nullptr;
     ToggleSwitch* m_offlineModeSwitch = nullptr;

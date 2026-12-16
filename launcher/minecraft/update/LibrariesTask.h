@@ -9,6 +9,8 @@ class LibrariesTask : public Task {
     LibrariesTask(MinecraftInstance* inst);
     virtual ~LibrariesTask() = default;
 
+    void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
+
     void executeTask() override;
 
     bool canAbort() const override;
@@ -22,4 +24,5 @@ class LibrariesTask : public Task {
    private:
     MinecraftInstance* m_inst;
     NetJob::Ptr downloadJob;
+    bool m_askRetry = true;
 };

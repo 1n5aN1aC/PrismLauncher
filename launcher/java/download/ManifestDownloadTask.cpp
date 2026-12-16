@@ -39,6 +39,7 @@ void ManifestDownloadTask::executeTask()
 {
     setStatus(tr("Downloading Java"));
     auto download = makeShared<NetJob>(QString("JRE::DownloadJava"), APPLICATION->network());
+    download->setAskRetry(m_askRetry);
 
     auto [action, files] = Net::Request::makeByteArray(m_url);
     if (!m_checksum_hash.isEmpty() && !m_checksum_type.isEmpty()) {
@@ -51,6 +52,11 @@ void ManifestDownloadTask::executeTask()
     download->addNetAction(action);
 
     connect(download.get(), &Task::failed, this, &ManifestDownloadTask::emitFailed);
+    connect(download.get(), &Task::aborted, this, [this] {
+        if (isRunning()) {
+            emitAborted();
+        }
+    });
     connect(download.get(), &Task::progress, this, &ManifestDownloadTask::setProgress);
     connect(download.get(), &Task::stepProgress, this, &ManifestDownloadTask::propagateStepProgress);
     connect(download.get(), &Task::status, this, &ManifestDownloadTask::setStatus);
@@ -101,6 +107,7 @@ void ManifestDownloadTask::downloadJava(const QJsonDocument& doc)
         }
     }
     auto elementDownload = makeShared<NetJob>("JRE::FileDownload", APPLICATION->network());
+    elementDownload->setAskRetry(m_askRetry);
     for (const auto& file : toDownload) {
         auto dl = Net::Request::makeFile(file.url, file.path);
         if (!file.hash.isEmpty()) {
@@ -114,6 +121,11 @@ void ManifestDownloadTask::downloadJava(const QJsonDocument& doc)
     }
 
     connect(elementDownload.get(), &Task::failed, this, &ManifestDownloadTask::emitFailed);
+    connect(elementDownload.get(), &Task::aborted, this, [this] {
+        if (isRunning()) {
+            emitAborted();
+        }
+    });
     connect(elementDownload.get(), &Task::progress, this, &ManifestDownloadTask::setProgress);
     connect(elementDownload.get(), &Task::stepProgress, this, &ManifestDownloadTask::propagateStepProgress);
     connect(elementDownload.get(), &Task::status, this, &ManifestDownloadTask::setStatus);
@@ -129,7 +141,8 @@ bool ManifestDownloadTask::abort()
     auto aborted = canAbort();
     if (m_task)
         aborted = m_task->abort();
-    emitAborted();
+    if (isRunning())
+        emitAborted();
     return aborted;
 };
 }  // namespace Java

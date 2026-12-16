@@ -23,6 +23,15 @@
 
 namespace MMCZip {
 
+ExtractZipTask::~ExtractZipTask()
+{
+    m_zipWatcher.disconnect(this);
+    if (m_zipFuture.isRunning()) {
+        m_zipFuture.cancel();
+        m_zipFuture.waitForFinished();
+    }
+}
+
 void ExtractZipTask::executeTask()
 {
     m_zipFuture = QtConcurrent::run(QThreadPool::globalInstance(), [this]() { return extractZip(); });

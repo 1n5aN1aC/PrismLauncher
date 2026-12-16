@@ -10,7 +10,7 @@
 
 #include "net/ApiRequest.h"
 
-LegacyFMLLibrariesTask::LegacyFMLLibrariesTask(MinecraftInstance* inst)
+LegacyFMLLibrariesTask::LegacyFMLLibrariesTask(MinecraftInstance* inst, bool offlineOnly) : m_offlineOnly(offlineOnly)
 {
     m_inst = inst;
 }
@@ -56,10 +56,28 @@ void LegacyFMLLibrariesTask::executeTask()
         return;
     }
 
+    auto metacache = APPLICATION->metacache();
+    if (m_offlineOnly) {
+        QStringList missing;
+        for (const auto& lib : fmlLibsToProcess) {
+            auto entry = metacache->resolveEntry("fmllibs", lib.filename);
+            if (!QFileInfo::exists(entry->getFullPath())) {
+                missing.append(lib.filename);
+            }
+        }
+        if (!missing.isEmpty()) {
+            emitFailed(tr("Cannot launch in Offline Mode because required FML libraries are missing from cache:\n%1")
+                           .arg(missing.join('\n')));
+            return;
+        }
+        fmllibsFinished();
+        return;
+    }
+
     // download missing libs to our place
     setStatus(tr("Downloading FML libraries..."));
     NetJob::Ptr dljob{ new NetJob("FML libraries", APPLICATION->network()) };
-    auto metacache = APPLICATION->metacache();
+    dljob->setAskRetry(m_askRetry);
     Net::Request::Options options = Net::Request::Option::MakeEternal;
     const QString base = baseUrl();
     for (auto& lib : fmlLibsToProcess) {

@@ -1211,6 +1211,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
         }
     } else {
         process->appendStep(makeShared<EnsureOfflineLibraries>(pptr, this));
+        process->appendStep(makeShared<TaskStepWrapper>(pptr, makeShared<LegacyFMLLibrariesTask>(this, true), false));
     }
 
     // if there are any jar mods

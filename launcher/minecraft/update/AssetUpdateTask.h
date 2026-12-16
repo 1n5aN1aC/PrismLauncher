@@ -9,6 +9,8 @@ class AssetUpdateTask : public Task {
     AssetUpdateTask(MinecraftInstance* inst);
     virtual ~AssetUpdateTask() = default;
 
+    void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
+
     void executeTask() override;
 
     bool canAbort() const override;
@@ -27,4 +29,5 @@ class AssetUpdateTask : public Task {
    private:
     MinecraftInstance* m_inst;
     NetJob::Ptr downloadJob;
+    bool m_askRetry = true;
 };

@@ -29,6 +29,7 @@ class ArchiveDownloadTask : public Task {
     virtual ~ArchiveDownloadTask() = default;
 
     bool canAbort() const override { return true; }
+    void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
     void executeTask() override;
     virtual bool abort() override;
 
@@ -41,5 +42,6 @@ class ArchiveDownloadTask : public Task {
     QString m_checksum_type;
     QString m_checksum_hash;
     Task::Ptr m_task;
+    bool m_askRetry = true;
 };
 }  // namespace Java

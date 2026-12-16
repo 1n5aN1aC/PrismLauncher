@@ -26,6 +26,7 @@ void AssetUpdateTask::executeTask()
     QUrl indexUrl = assets->url;
     QString localPath = assets->id + ".json";
     auto job = makeShared<NetJob>(tr("Asset index for %1").arg(m_inst->name()), APPLICATION->network());
+    job->setAskRetry(m_askRetry);
 
     auto metacache = APPLICATION->metacache();
     auto entry = metacache->resolveEntry("asset_indexes", localPath);
@@ -85,6 +86,7 @@ void AssetUpdateTask::assetIndexFinished()
             source = QUrl(resourceURL).host();
         }
         setStatus(tr("Getting the asset files from %1...").arg(source));
+        job->setAskRetry(m_askRetry);
         downloadJob = job;
         connect(downloadJob.get(), &NetJob::succeeded, this, &AssetUpdateTask::emitSucceeded);
         connect(downloadJob.get(), &NetJob::failed, this, &AssetUpdateTask::assetsFailed);

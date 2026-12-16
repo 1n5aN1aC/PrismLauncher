@@ -229,6 +229,16 @@ set(MINECRAFT_SOURCES
     minecraft/update/FoldersTask.h
     minecraft/update/LibrariesTask.cpp
     minecraft/update/LibrariesTask.h
+    minecraft/update/EnsureJavaRuntimeTask.cpp
+    minecraft/update/EnsureJavaRuntimeTask.h
+    minecraft/update/ForgeProcessorsTask.cpp
+    minecraft/update/ForgeProcessorsTask.h
+    minecraft/LoaderVersionResolver.cpp
+    minecraft/LoaderVersionResolver.h
+    minecraft/OfflineCacheTask.cpp
+    minecraft/OfflineCacheTask.h
+    minecraft/OfflineCacheUtils.cpp
+    minecraft/OfflineCacheUtils.h
 
     minecraft/launch/ClaimAccount.cpp
     minecraft/launch/ClaimAccount.h
@@ -1067,6 +1077,8 @@ SET(LAUNCHER_SOURCES
     ui/dialogs/ResourceUpdateDialog.h
     ui/dialogs/InstallLoaderDialog.cpp
     ui/dialogs/InstallLoaderDialog.h
+    ui/dialogs/OfflineCacheDialog.cpp
+    ui/dialogs/OfflineCacheDialog.h
     ui/dialogs/ChooseOfflineNameDialog.cpp
     ui/dialogs/ChooseOfflineNameDialog.h
     ui/dialogs/UntrustedModsDialog.cpp

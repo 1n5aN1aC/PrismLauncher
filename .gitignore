@@ -63,5 +63,6 @@ flatbuild
 # Snap
 *.snap
 .github/copilot-instructions.md
-/libraries
+/libraries/*
+!/libraries/forgeprocessors
 tests/CMakeLists.txt

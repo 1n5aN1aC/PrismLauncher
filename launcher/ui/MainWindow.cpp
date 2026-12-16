@@ -93,6 +93,8 @@
 #include <updater/ExternalUpdater.h>
 #include "InstanceWindow.h"
 
+#include "minecraft/OfflineCacheTask.h"
+#include "minecraft/OfflineCacheUtils.h"
 #include "ui/dialogs/AboutDialog.h"
 #include "ui/dialogs/CopyInstanceDialog.h"
 #include "ui/dialogs/CreateShortcutDialog.h"
@@ -102,6 +104,7 @@
 #include "ui/dialogs/IconPickerDialog.h"
 #include "ui/dialogs/ImportResourceDialog.h"
 #include "ui/dialogs/NewInstanceDialog.h"
+#include "ui/dialogs/OfflineCacheDialog.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui/instanceview/InstanceDelegate.h"
@@ -383,11 +386,59 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     {
         const bool initialOfflineMode = APPLICATION->settings()->get("OfflineMode").toBool();
 
+        m_offlineCacheAction = new QAction(QIcon::fromTheme("checkupdate"), tr("Offline Cache"), this);
+        m_offlineCacheAction->setToolTip(tr("Download and cache Minecraft versions and modloaders for Offline Mode"));
+        m_offlineCacheAction->setEnabled(!initialOfflineMode);
+        ui->viewMenu->addSeparator();
+        ui->viewMenu->addAction(m_offlineCacheAction);
+        ui->mainToolBar->insertAction(ui->actionAccountsButton, m_offlineCacheAction);
+
+        connect(m_offlineCacheAction, &QAction::triggered, this, [this] {
+            if (APPLICATION->settings()->get("OfflineMode").toBool()) {
+                CustomMessageBox::selectable(this, tr("Error"), tr("Cannot download files while Offline Mode is enabled."),
+                                             QMessageBox::Warning)
+                    ->show();
+                return;
+            }
+            if (APPLICATION->accounts()->count() <= 0) {
+                CustomMessageBox::selectable(this, tr("Error"),
+                                             tr("Cannot download Minecraft or update instances unless you have at least "
+                                                "one account added.\nPlease add an account."),
+                                             QMessageBox::Warning)
+                    ->show();
+                return;
+            }
+
+            OfflineCacheDialog dlg(this);
+            if (dlg.exec() != QDialog::Accepted) {
+                return;
+            }
+            const QStringList versions = dlg.selectedVersions();
+            if (versions.isEmpty()) {
+                return;
+            }
+
+            auto task = makeShared<OfflineCacheTask>(versions, dlg.includeLoaders(), dlg.downloadJava());
+            ProgressDialog progressDlg(this);
+            progressDlg.showSkipButton(tr("Abort"));
+            progressDlg.execWithTask(task.get());
+
+            if (task->getState() != Task::State::AbortedByUser) {
+                const bool cleanSuccess = task->wasSuccessful() && !task->hasFailures();
+                auto* box = CustomMessageBox::selectable(this, tr("Offline Cache"), task->summaryText(),
+                                                         cleanSuccess ? QMessageBox::Information : QMessageBox::Warning);
+                const QString details = task->failureDetails();
+                if (!details.isEmpty()) {
+                    box->setDetailedText(details);
+                }
+                box->show();
+            }
+        });
+
         m_offlineModeAction = new QAction(tr("Offline Mode"), this);
         m_offlineModeAction->setCheckable(true);
         m_offlineModeAction->setChecked(initialOfflineMode);
         m_offlineModeAction->setToolTip(tr("Skip network requests (downloads, updates, authentication) when launching instances"));
-        ui->viewMenu->addSeparator();
         ui->viewMenu->addAction(m_offlineModeAction);
 
         auto* offlineContainer = new QWidget(this);
@@ -419,6 +470,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
                 m_offlineModeSwitch->setChecked(enabled);
                 m_offlineModeWidgetAction->setChecked(enabled);
             }
+            m_offlineCacheAction->setEnabled(!enabled);
             updateLaunchButton();
         };
 
@@ -1493,6 +1545,17 @@ void MainWindow::on_actionReportBug_triggered()
 
 void MainWindow::on_actionClearMetadata_triggered()
 {
+    auto response = CustomMessageBox::selectable(
+                        this, tr("Clear Metadata Cache"),
+                        tr("Clearing the metadata cache will remove cached version metadata, libraries, and asset indexes, "
+                           "including files downloaded for Offline Mode.\n\nDo you want to continue?"),
+                        QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                        ->exec();
+    if (response != QMessageBox::Yes) {
+        return;
+    }
+
+    OfflineCacheUtils::clearMarkers();
     // This if contains side effects!
     if (!APPLICATION->metacache()->evictAll()) {
         CustomMessageBox::selectable(this, tr("Error"),

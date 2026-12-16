@@ -37,6 +37,7 @@
 #include "VersionProxyModel.h"
 #include <Version.h>
 #include <meta/VersionList.h>
+#include <minecraft/OfflineCacheUtils.h>
 #include <QIcon>
 #include <QPixmapCache>
 #include <QSortFilterProxyModel>
@@ -162,8 +163,17 @@ QVariant VersionProxyModel::data(const QModelIndex& index, int role) const
             switch (column) {
                 case Name: {
                     QString version = sourceModel()->data(parentIndex, BaseVersionList::VersionRole).toString();
-                    if (version == m_currentVersion) {
+                    QString uid = sourceModel()->data(parentIndex, Meta::VersionList::UidRole).toString();
+                    const bool isInstalled = (version == m_currentVersion);
+                    const bool isCached = !uid.isEmpty() && OfflineCacheUtils::isVersionCached(uid, version);
+                    if (isInstalled && isCached) {
+                        return tr("%1 (installed, cached)").arg(version);
+                    }
+                    if (isInstalled) {
                         return tr("%1 (installed)").arg(version);
+                    }
+                    if (isCached) {
+                        return tr("%1 (cached)").arg(version);
                     }
                     return version;
                 }

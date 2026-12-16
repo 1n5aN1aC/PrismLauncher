@@ -8,8 +8,10 @@ class MinecraftInstance;
 class LegacyFMLLibrariesTask : public Task {
     Q_OBJECT
    public:
-    LegacyFMLLibrariesTask(MinecraftInstance* inst);
+    LegacyFMLLibrariesTask(MinecraftInstance* inst, bool offlineOnly = false);
     virtual ~LegacyFMLLibrariesTask() = default;
+
+    void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
 
     void executeTask() override;
 
@@ -29,4 +31,6 @@ class LegacyFMLLibrariesTask : public Task {
     MinecraftInstance* m_inst;
     NetJob::Ptr downloadJob;
     QList<FMLlib> fmlLibsToProcess;
+    bool m_offlineOnly = false;
+    bool m_askRetry = true;
 };
