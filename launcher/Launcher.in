@@ -32,7 +32,8 @@ chmod +x "${LAUNCHER_DIR}/bin/${LAUNCHER_NAME}"
 
 ARGS=("${LAUNCHER_DIR}/${LAUNCHER_NAME}" "${LAUNCHER_DIR}/bin/${LAUNCHER_NAME}")
 
-if [ -f portable.txt ]; then
+# The launcher finds the UserData folder by itself, and prefers it over portable.txt
+if [ -f portable.txt ] && [ ! -d "${LAUNCHER_DIR}/UserData" ]; then
     ARGS+=("-d" "${LAUNCHER_DIR}")
 fi
 

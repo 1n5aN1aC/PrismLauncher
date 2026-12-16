@@ -40,7 +40,7 @@ set(Launcher_Branding_WindowsRC "program_info/${Launcher_APP_BINARY_NAME}.rc" PA
 set(Launcher_Branding_LogoQRC "program_info/${Launcher_APP_BINARY_NAME}.qrc" PARENT_SCOPE)
 set(Launcher_Authors "MultiMC & Prism Launcher Contributors")
 
-set(Launcher_Portable_File "program_info/portable.txt" PARENT_SCOPE)
+set(Launcher_Portable_File "program_info/UserData.txt" PARENT_SCOPE)
 
 configure_file(${Launcher_AppID}.desktop.in ${Launcher_AppID}.desktop)
 configure_file(${Launcher_AppID}.metainfo.xml.in ${Launcher_AppID}.metainfo.xml)

@@ -1,0 +1,5 @@
+The launcher stores all of its data in this folder, including instances, accounts and settings.
+
+Keep this folder when you move or update the launcher.
+
+If you would rather store your data in your user profile, move anything you want to keep out of this folder, then delete the folder.

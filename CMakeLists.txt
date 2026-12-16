@@ -393,8 +393,9 @@ if (NOT APPLE AND (NOT Launcher_UPDATER_GITHUB_REPO STREQUAL "" AND NOT Launcher
 endif()
 
 if(NOT (UNIX AND APPLE))
-    # Install "portable.txt" if selected component is "portable"
-    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${Launcher_Portable_File}" DESTINATION "." COMPONENT portable EXCLUDE_FROM_ALL)
+    # Install the "UserData" folder, which enables portable mode, if selected component is "portable"
+    # The readme keeps the folder from being dropped, since CI artifacts skip empty folders
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/${Launcher_Portable_File}" DESTINATION "UserData" RENAME "README.txt" COMPONENT portable EXCLUDE_FROM_ALL)
 endif()
 
 if(UNIX AND APPLE)
