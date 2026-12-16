@@ -366,6 +366,11 @@ QString PackProfile::lastUpdateError() const
     return d->lastUpdateError;
 }
 
+Task::NetworkFailure PackProfile::lastUpdateNetworkFailure() const
+{
+    return d->lastUpdateNetworkFailure;
+}
+
 Net::Mode PackProfile::defaultNetMode()
 {
     return APPLICATION->settings()->get("OfflineMode").toBool() ? Net::Mode::Offline : Net::Mode::Online;
@@ -394,6 +399,7 @@ void PackProfile::updateFailed(const QString& error)
 {
     qCDebug(instanceProfileC) << d->m_instance->name() << "|" << "Component list update/resolve task failed. Reason:" << error;
     d->lastUpdateError = error;
+    d->lastUpdateNetworkFailure = d->m_updateTask ? d->m_updateTask->networkFailure() : Task::NetworkFailure::None;
     d->m_updateTask.reset();
     invalidateLaunchProfile();
 }

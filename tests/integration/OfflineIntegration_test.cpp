@@ -21,6 +21,7 @@
 #include "BuildConfig.h"
 #include "InstanceList.h"
 #include "InstanceTask.h"
+#include "LaunchController.h"
 #include "SysInfo.h"
 #include "TestServer.h"
 #include "java/JavaUtils.h"
@@ -37,6 +38,7 @@
 #include "minecraft/update/PrepareJavaTask.h"
 #include "modplatform/technic/SingleZipPackInstallTask.h"
 #include "net/NetJob.h"
+#include "net/NetUtils.h"
 #include "net/Request.h"
 #include "settings/INISettingsObject.h"
 #include "tasks/SequentialTask.h"
@@ -127,6 +129,8 @@ constexpr int kJavaMajor = 99;  // so that no Java installed on this machine is 
 
 class OfflineIntegrationTest : public QObject {
     Q_OBJECT
+
+    enum class Problem { NoConnection, MetadataNoConnection, Refused, ServerError, Timeout, NotFound, Aborted, UnrelatedNoConnection };
 
     TestServer m_server;
 
@@ -303,6 +307,23 @@ class OfflineIntegrationTest : public QObject {
         MinecraftInstance* m_instance;
     };
 
+    static MinecraftAccountPtr makeMicrosoftAccount()
+    {
+        auto account = MinecraftAccount::createBlankMSA();
+        auto* data = account->accountData();
+        data->minecraftEntitlement = { .ownsMinecraft = true, .canPlayMinecraft = true, .validity = Validity::Certain };
+        data->minecraftProfile.id = "00000000000000000000000000000001";
+        data->minecraftProfile.name = "Tester";
+        data->minecraftProfile.validity = Validity::Certain;
+        data->yggdrasilToken.token = "secret-token";
+        data->yggdrasilToken.issueInstant = QDateTime::currentDateTimeUtc();
+        data->yggdrasilToken.notAfter = QDateTime::currentDateTimeUtc().addDays(1);
+        data->yggdrasilToken.validity = Validity::Certain;
+        data->validity_ = Validity::Certain;
+        data->accountState = AccountState::Online;
+        return account;
+    }
+
     /// Answers every message box while it exists
     class MessageBoxAnswer {
        public:
@@ -312,8 +333,16 @@ class OfflineIntegrationTest : public QObject {
                 for (auto* widget : QApplication::topLevelWidgets()) {
                     if (auto* box = qobject_cast<QMessageBox*>(widget); box && box->isVisible()) {
                         text += box->text();
+                        titles << box->windowTitle();
                         details += box->detailedText();
-                        if (auto* choice = box->button(button)) {
+                        // custom buttons stand for the positive answer
+                        QAbstractButton* choice = box->button(button);
+                        for (auto* other : box->buttons()) {
+                            if (button == QMessageBox::Yes && choice == nullptr && box->buttonRole(other) == QMessageBox::AcceptRole) {
+                                choice = other;
+                            }
+                        }
+                        if (choice != nullptr) {
                             choice->click();
                         } else {
                             box->reject();
@@ -327,6 +356,7 @@ class OfflineIntegrationTest : public QObject {
 
         QString text;
         QString details;
+        QStringList titles;
 
        private:
         QTimer m_timer;
@@ -348,32 +378,40 @@ class OfflineIntegrationTest : public QObject {
     }
 
     /// Stands in for ForgeWrapper. It "installs" once, which fails as long as there is a file called no-internet.
-    bool buildForgeWrapper(const QString& jar)
+    /// Compiles a single class into a jar
+    bool buildJar(const QString& jar, const QString& className, const QByteArray& source)
     {
         if (QString(JLINK_EXECUTABLE).isEmpty()) {
             return false;
         }
         const QDir bin = QFileInfo(JLINK_EXECUTABLE).dir();
-        const QString root = m_runtimeSource.filePath("wrapper");
-        writeFile(root + "/Installer.java", R"(package io.github.zekerzhayard.forgewrapper.installer;
+        const QString root = m_runtimeSource.filePath(className);
+        writeFile(root + '/' + className + ".java", source);
+        auto run = [](const QString& program, const QStringList& arguments) {
+            QProcess process;
+            process.start(program, arguments);
+            return process.waitForFinished(60000) && process.exitCode() == 0;
+        };
+        return run(bin.filePath("javac"), { "-d", root + "/classes", root + '/' + className + ".java" }) &&
+               run(bin.filePath("jar"), { "cf", jar, "-C", root + "/classes", "." });
+    }
+
+    bool buildForgeWrapper(const QString& jar)
+    {
+        return buildJar(jar, "Installer",
+                        R"(package io.github.zekerzhayard.forgewrapper.installer;
 import java.io.File;
 public class Installer {
     public static void getData(File libraries) {}
     public static boolean install(File libraries, File minecraft, File installer) throws Exception {
         File done = new File(libraries, "processed");
         if (done.exists()) return true;
-        new java.net.URL(")" + m_server.url("download").toUtf8() +
-                                                R"(").openStream().close();
+        new java.net.URL(")" +
+                            m_server.url("download").toUtf8() +
+                            R"(").openStream().close();
         return done.createNewFile();
     }
 })");
-        auto run = [](const QString& program, const QStringList& arguments) {
-            QProcess process;
-            process.start(program, arguments);
-            return process.waitForFinished(60000) && process.exitCode() == 0;
-        };
-        return run(bin.filePath("javac"), { "-d", root + "/classes", root + "/Installer.java" }) &&
-               run(bin.filePath("jar"), { "cf", jar, "-C", root + "/classes", "." });
     }
 
     void serveJavaMeta(const QString& path, const QString& type = "manifest")
@@ -431,6 +469,8 @@ public class Installer {
         APPLICATION->settings()->set("AutomaticJavaUpdate", false);
         APPLICATION->settings()->set("AutomaticJavaHashes", "{}");
         APPLICATION->settings()->set("PinnedJavaPaths", "{}");
+        APPLICATION->settings()->reset("NetworkRetryLimit");
+        APPLICATION->settings()->reset("RequestTimeout");
         QDir(APPLICATION->javaPath()).removeRecursively();
     }
 
@@ -1332,6 +1372,305 @@ public class Installer {
         // the server can be reached, but must not be asked
         QCOMPARE(m_server.requests.count("/download"), requests);
         QCOMPARE(QFile::exists("libraries/processed"), prepared);
+    }
+
+    void networkFailure_classification_data()
+    {
+        using Error = QNetworkReply::NetworkError;
+        using Failure = Task::NetworkFailure;
+        QTest::addColumn<Error>("error");
+        QTest::addColumn<Failure>("expected");
+        QTest::newRow("no error") << Error::NoError << Failure::None;
+        QTest::newRow("host not found") << Error::HostNotFoundError << Failure::Offline;
+        QTest::newRow("no network") << Error::TemporaryNetworkFailureError << Failure::Offline;
+        QTest::newRow("refused") << Error::ConnectionRefusedError << Failure::Connection;
+        QTest::newRow("closed") << Error::RemoteHostClosedError << Failure::Connection;
+        QTest::newRow("timeout") << Error::TimeoutError << Failure::Connection;
+        QTest::newRow("transfer timeout") << Error::OperationCanceledError << Failure::Connection;
+        QTest::newRow("captive portal") << Error::SslHandshakeFailedError << Failure::Connection;
+        QTest::newRow("proxy") << Error::ProxyConnectionRefusedError << Failure::Connection;
+        QTest::newRow("server error") << Error::ServiceUnavailableError << Failure::Connection;
+        QTest::newRow("access denied") << Error::ContentAccessDenied << Failure::None;
+        QTest::newRow("not found") << Error::ContentNotFoundError << Failure::None;
+        QTest::newRow("unsupported protocol") << Error::ProtocolUnknownError << Failure::None;
+    }
+
+    void networkFailure_classification()
+    {
+        QFETCH(QNetworkReply::NetworkError, error);
+        QTEST(Net::classifyError(error), "expected");
+    }
+
+    void networkFailure_combinesRequests_data()
+    {
+        QTest::addColumn<QStringList>("files");
+        QTest::addColumn<Task::NetworkFailure>("expected");
+        QTest::newRow("success") << QStringList{ "ok" } << Task::NetworkFailure::None;
+        QTest::newRow("timeout") << QStringList{ "ok", "hang" } << Task::NetworkFailure::Connection;
+        QTest::newRow("not found") << QStringList{ "ok", "missing" } << Task::NetworkFailure::None;
+        QTest::newRow("both") << QStringList{ "hang", "missing" } << Task::NetworkFailure::None;
+    }
+
+    void networkFailure_combinesRequests()
+    {
+        QFETCH(QStringList, files);
+        APPLICATION->settings()->set("RequestTimeout", 1);
+        APPLICATION->settings()->set("NetworkRetryLimit", 0);
+        m_server.set("ok", "ok");
+        m_server.set("hang", { .hang = true });
+        auto job = makeShared<NetJob>("test", APPLICATION->network());
+        job->setAskRetry(false);
+        for (const auto& file : files) {
+            job->addNetAction(Net::Request::makeByteArray(QUrl(m_server.url(file))).first);
+        }
+        SequentialTask sequence;
+        sequence.addTask(job);
+        Outcome outcome;
+        track(&sequence, outcome);
+        sequence.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QTEST(sequence.networkFailure(), "expected");
+    }
+
+    void launch_offlineFallback_data()
+    {
+        QTest::addColumn<Problem>("problem");
+        QTest::addColumn<bool>("microsoft");
+        QTest::addColumn<bool>("accept");
+        QTest::addColumn<bool>("asks");
+        QTest::addColumn<bool>("launchesOffline");
+        QTest::newRow("offline account, no connection") << Problem::NoConnection << false << true << false << true;
+        QTest::newRow("offline account, no connection for metadata") << Problem::MetadataNoConnection << false << true << false << true;
+        QTest::newRow("offline account, server error, accept") << Problem::ServerError << false << true << true << true;
+        QTest::newRow("offline account, server error, decline") << Problem::ServerError << false << false << true << false;
+        QTest::newRow("Microsoft account, no connection, accept") << Problem::NoConnection << true << true << true << true;
+        QTest::newRow("Microsoft account, no connection, decline") << Problem::NoConnection << true << false << true << false;
+        QTest::newRow("Microsoft account, no connection for metadata") << Problem::MetadataNoConnection << true << true << true << true;
+        QTest::newRow("Microsoft account, timeout") << Problem::Timeout << true << true << true << true;
+        QTest::newRow("Microsoft account, connection refused") << Problem::Refused << true << true << true << true;
+        QTest::newRow("Microsoft account, file not found") << Problem::NotFound << true << true << false << false;
+        QTest::newRow("Microsoft account, aborted") << Problem::Aborted << true << true << false << false;
+        QTest::newRow("offline account, aborted") << Problem::Aborted << false << true << false << false;
+        QTest::newRow("offline account, unrelated download") << Problem::UnrelatedNoConnection << false << true << false << false;
+        QTest::newRow("Microsoft account, unrelated download") << Problem::UnrelatedNoConnection << true << true << false << false;
+    }
+
+    void launch_offlineFallback()
+    {
+        NEEDS_JLINK();
+        QFETCH(Problem, problem);
+        QFETCH(bool, microsoft);
+        QFETCH(bool, accept);
+        QFETCH(bool, asks);
+        QFETCH(bool, launchesOffline);
+
+        auto* global = APPLICATION->settings();
+        global->set("AutomaticJavaSwitch", false);
+        global->set("NetworkRetryLimit", 0);
+        global->set("RequestTimeout", problem == Problem::Timeout ? 1 : 60);
+        global->set("ShowConsoleOnError", false);
+
+        const bool noConnection = problem == Problem::NoConnection || problem == Problem::MetadataNoConnection;
+        QString host = m_server.url();
+        if (noConnection) {
+            host = "http://host.invalid/";
+        } else if (problem == Problem::Refused) {
+            host = "http://127.0.0.1:1/";
+        }
+        if (problem == Problem::ServerError) {
+            m_server.set("missing.jar", { .status = 503 });
+        } else if (problem == Problem::Timeout || problem == Problem::Aborted) {
+            m_server.set("missing.jar", { .hang = true });
+        }
+        const QJsonObject artifact{ { "url", host + "missing.jar" },
+                                    { "sha1", "0000000000000000000000000000000000000000" },
+                                    { "size", 1 } };
+        auto metadata = completeMetadata();
+        metadata["libraries"] =
+            QJsonArray{ QJsonObject{ { "name", "test:missing:1" }, { "downloads", QJsonObject{ { "artifact", artifact } } } } };
+        auto instance = makeInstance("fallback", metadata);
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        if (problem == Problem::UnrelatedNoConnection) {
+            // failing to download metadata does not open a dialog, which would give away that there is a connection
+            m_server.set("index.json", { .hang = true });
+            m_server.set("test.unknown/index.json", { .hang = true });
+        }
+        if (problem == Problem::MetadataNoConnection || problem == Problem::UnrelatedNoConnection) {
+            global->set("MetaURLOverride", host);
+            auto* components = instance->getPackProfile();
+            components->setComponentVersion("test.unknown", "1", true);
+            components->saveNow();
+        }
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
+        instance->settings()->set("IgnoreJavaCompatibility", true);
+        if (noConnection || problem == Problem::Refused) {
+            // the test server is also the proxy, and would answer
+            APPLICATION->updateProxySettings("None", "", 0, "", "");
+        }
+        auto restoreProxy = qScopeGuard([this] { APPLICATION->updateProxySettings("HTTP", "127.0.0.1", m_server.serverPort(), "", ""); });
+
+        auto account = MinecraftAccount::createOffline("Tester");
+        if (microsoft) {
+            account = makeMicrosoftAccount();
+        }
+
+        QStringList logs;
+        connect(instance.get(), &MinecraftInstance::launchTaskChanged, this, [&logs](LaunchTask* task) {
+            if (task != nullptr) {
+                auto model = task->getLogModel();
+                connect(task, &Task::finished, task, [&logs, model] { logs << model->toPlainText(); });
+            }
+        });
+        MessageBoxAnswer answer(accept ? QMessageBox::Yes : QMessageBox::No);
+        RetryDecliner decliner;
+        LaunchController controller;
+        controller.setInstance(instance.get());
+        controller.setAccountToUse(account);
+        Outcome outcome;
+        track(&controller, outcome);
+
+        // whatever has to happen while the download is running, which is inside of the event loop of the progress dialog
+        std::unique_ptr<NetJob> unrelated;
+        QTimer whileDownloading;
+        connect(&whileDownloading, &QTimer::timeout, this, [&] {
+            if (m_server.requests.isEmpty()) {
+                return;
+            }
+            whileDownloading.stop();
+            if (problem == Problem::Aborted) {
+                QVERIFY(instance->getLaunchTask()->abort());
+                return;
+            }
+            auto* network = new QNetworkAccessManager(qApp);  // requests may outlive this function
+            network->setProxy(QNetworkProxy::NoProxy);
+            unrelated = std::make_unique<NetJob>("unrelated", network);
+            unrelated->addNetAction(Net::Request::makeByteArray(QUrl("http://host.invalid/icon")).first);
+            connect(unrelated.get(), &Task::finished, this, [&] {
+                m_server.answerPending({ .status = 404 });
+                QCOMPARE(unrelated->networkFailure(), Task::NetworkFailure::Offline);
+            });
+            unrelated->start();
+        });
+        if (problem == Problem::Aborted || problem == Problem::UnrelatedNoConnection) {
+            whileDownloading.start(20);
+        }
+
+        controller.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+        // a library is missing, so launching offline fails as well
+        QCOMPARE(outcome.failed, 1);
+        QCOMPARE(answer.titles.count("Launch offline?"), asks ? 1 : 0);
+        QVERIFY2(logs.value(0).contains(microsoft ? "in online mode" : "in offline-account mode"), qPrintable(logs.join("=====\n")));
+        QCOMPARE(logs.size(), launchesOffline ? 2 : 1);
+        const bool failsOnMetadata = problem == Problem::MetadataNoConnection || problem == Problem::UnrelatedNoConnection;
+        QCOMPARE(logs.first().contains("test.unknown"), failsOnMetadata);
+        if (launchesOffline) {
+            QVERIFY(logs.last().contains("in offline mode"));
+            QVERIFY2(outcome.reason.contains("Offline Mode"), qPrintable(outcome.reason));
+        } else {
+            QVERIFY2(!outcome.reason.contains("Offline Mode"), qPrintable(outcome.reason));
+        }
+        QVERIFY(!instance->isRunning());
+        if (problem == Problem::UnrelatedNoConnection) {
+            QVERIFY(unrelated && unrelated->isFinished());
+        }
+    }
+
+    /// Starts a program instead of the game, which only writes down its arguments
+    void launch_offlineFallbackStartsGame()
+    {
+        NEEDS_JLINK();
+        auto* global = APPLICATION->settings();
+        global->set("AutomaticJavaSwitch", false);
+        global->set("NetworkRetryLimit", 0);
+        global->set("ShowConsoleOnError", false);
+        // everything is there, but checking for a new asset index fails
+        installAssets();
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = servedAssetIndex();
+        metadata.remove("+agents");
+        metadata["mainClass"] = "Game";
+        metadata["minecraftArguments"] = "${auth_player_name} ${auth_uuid} ${auth_access_token} ${auth_session}";
+        m_server.set("assets.json", { .status = 503 });
+        auto instance = makeInstance("starts", metadata);
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        const QString output = instance->instanceRoot() + "/arguments";
+        QVERIFY(buildJar(instance->getLocalLibraryPath() + "/library-1.jar", "Game", R"(
+public class Game {
+    public static void main(String[] args) throws Exception {
+        java.nio.file.Files.write(java.nio.file.Paths.get("../arguments"), java.util.Arrays.asList(args));
+    }
+})"));
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
+        instance->settings()->set("IgnoreJavaCompatibility", true);
+
+        QString log;
+        connect(instance.get(), &MinecraftInstance::launchTaskChanged, this, [&log](LaunchTask* task) {
+            if (task != nullptr) {
+                auto model = task->getLogModel();
+                connect(task, &Task::finished, task, [&log, model] { log += model->toPlainText(); });
+            }
+        });
+        MessageBoxAnswer answer(QMessageBox::Yes);
+        RetryDecliner decliner;
+        LaunchController controller;
+        controller.setInstance(instance.get());
+        controller.setAccountToUse(makeMicrosoftAccount());
+        Outcome outcome;
+        track(&controller, outcome);
+        controller.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+        QVERIFY2(outcome.succeeded == 1, qPrintable(outcome.reason + log));
+        QCOMPARE(answer.titles.count("Launch offline?"), 1);
+
+        QFile file(output);
+        QVERIFY2(file.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(log));
+        const auto arguments = QString::fromUtf8(file.readAll()).split('\n');
+        QCOMPARE(arguments.value(0), "Tester");
+        QCOMPARE(arguments.value(1), "00000000000000000000000000000001");
+        const QString token = MinecraftAccount::generateOfflineAccessToken("Tester");
+        QCOMPARE(arguments.value(2), token);
+        QCOMPARE(arguments.value(3), "token:" + token + ":00000000000000000000000000000001");
+    }
+
+    void networkFailure_isOfLatestAttempt()
+    {
+        m_server.set("file", { .status = 503 });
+        auto [request, response] = Net::Request::makeByteArray(QUrl(m_server.url("file")));
+        request->setNetwork(APPLICATION->network());
+        Outcome outcome;
+        track(request.get(), outcome);
+        request->start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.failed, 1, kTimeout);
+        QCOMPARE(request->networkFailure(), Task::NetworkFailure::Connection);
+        m_server.set("file", { .status = 404 });
+        request->start();
+        QCOMPARE(request->networkFailure(), Task::NetworkFailure::None);
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.failed, 2, kTimeout);
+        QCOMPARE(request->networkFailure(), Task::NetworkFailure::None);
+    }
+
+    void networkFailure_isKeptByParent()
+    {
+        // a task which is also used elsewhere, and started again there
+        struct SharedTask : Task {
+            NetworkFailure failure = NetworkFailure::Offline;
+            NetworkFailure networkFailure() const override { return failure; }
+            void executeTask() override { emitFailed("test"); }
+        };
+        auto shared = makeShared<SharedTask>();
+        SequentialTask sequence;
+        sequence.addTask(shared);
+        Outcome outcome;
+        track(&sequence, outcome);
+        sequence.start();
+        QTRY_COMPARE(outcome.failed, 1);
+        shared->failure = Task::NetworkFailure::None;
+        QCOMPARE(sequence.networkFailure(), Task::NetworkFailure::Offline);
     }
 
     void technicZip_finishes_data()

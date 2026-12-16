@@ -1562,7 +1562,8 @@ bool Application::launch(MinecraftInstance* instance,
 {
     if (m_updateRunning) {
         qDebug() << "Cannot launch instances while an update is running. Please try again when updates are completed.";
-    } else if (instance->canLaunch()) {
+    } else if (instance->canLaunch() && instance->launchController() == nullptr) {
+        // (a controller without a running instance is still busy, e.g. because it is asking the user something)
         if (instance->window() != nullptr) {
             if (!instance->window()->saveAll()) {
                 return false;

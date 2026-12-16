@@ -17,6 +17,7 @@ struct RemoteLoadStatus {
     bool succeeded = false;
     Task::Ptr task;
     QString error;
+    Task::NetworkFailure networkFailure = Task::NetworkFailure::None;
 };
 
 struct ComponentUpdateTaskData {

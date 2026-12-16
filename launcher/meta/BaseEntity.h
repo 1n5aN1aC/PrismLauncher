@@ -63,6 +63,7 @@ class BaseEntityLoadTask : public Task {
     ~BaseEntityLoadTask() override = default;
 
     bool canAbort() const override;
+    NetworkFailure networkFailure() const override { return m_task ? m_task->networkFailure() : NetworkFailure::None; }
     bool abort() override;
 
    protected:

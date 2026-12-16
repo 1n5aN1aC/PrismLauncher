@@ -263,10 +263,13 @@ void ProfileSetupDialog::setupProfileFinished(QByteArray* response)
 {
     isWorking = false;
     if (m_profile_task->error() == QNetworkReply::NoError) {
-        /*
-         * data contains the profile in the response
-         * ... we could parse it and update the account, but let's just return back to the normal login flow instead...
-         */
+        // without this the account would not have a profile until its next refresh
+        MinecraftProfile profile;
+        if (Parsers::parseMinecraftProfile(*response, profile)) {
+            m_accountToSetup->accountData()->minecraftProfile = profile;
+        } else {
+            qWarning() << "Could not parse the new profile";
+        }
         accept();
     } else {
         auto parsedError = MojangError::fromJSON(*response);

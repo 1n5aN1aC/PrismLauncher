@@ -92,6 +92,13 @@ class Task : public QObject, public QRunnable {
 
     enum class State { Inactive, Running, Succeeded, Failed, AbortedByUser };
 
+    /// How much the network has to do with the failure of a task. Ordered, so that the lowest value applies to a combination of failures.
+    enum class NetworkFailure {
+        None,        //!< It failed for another reason
+        Connection,  //!< A server did not answer properly (timeouts, refused connections, server errors, ...)
+        Offline      //!< There is no Internet connection
+    };
+
    public:
     explicit Task(bool show_debug_log = true);
     ~Task() override;
@@ -111,6 +118,9 @@ class Task : public QObject, public QRunnable {
      * If the task hasn't failed, returns an empty string.
      */
     QString failReason() const;
+
+    /// Only meaningful after the task has failed. Tasks which use other tasks have to pass on the cause of their failure.
+    virtual NetworkFailure networkFailure() const { return NetworkFailure::None; }
 
     virtual QStringList warnings() const;
 

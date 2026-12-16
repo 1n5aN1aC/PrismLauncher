@@ -85,7 +85,8 @@ class LaunchTask : public Task {
     bool canAbort() const override;
 
     bool wasAbortedByUser() const { return m_abortedByUser; }
-    bool failedStepAllowsOfflineFallback() const { return m_failedStepAllowsOfflineFallback; }
+    /// Only set if launching offline may help
+    NetworkFailure networkFailure() const override { return m_networkFailure; }
 
     shared_qobject_ptr<LogModel> getLogModel();
 
@@ -131,5 +132,5 @@ class LaunchTask : public Task {
     LogParser m_stdoutParser;
     LogParser m_stderrParser;
     bool m_abortedByUser = false;
-    bool m_failedStepAllowsOfflineFallback = false;
+    NetworkFailure m_networkFailure = NetworkFailure::None;
 };

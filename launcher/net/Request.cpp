@@ -64,6 +64,7 @@
 #include "net/ByteArraySink.h"
 #include "net/FileSink.h"
 #include "net/Logging.h"
+#include "net/NetUtils.h"
 #include "tasks/Task.h"
 
 #include "MMCTime.h"
@@ -120,6 +121,7 @@ void Request::addValidator(Validator* v)
 
 void Request::executeTask()
 {
+    m_networkFailure = NetworkFailure::None;
     setStatus(tr("Requesting %1").arg(StringUtils::truncateUrlHumanFriendly(m_url, 80)));
 
     if (m_network == nullptr) {
@@ -379,6 +381,7 @@ void Request::downloadFinished()
         qCDebug(m_logCat) << getUid().toString() << "Request failed in previous step:" << m_url.toString();
         m_sink->abort();
         m_failReason = m_reply->errorString();
+        m_networkFailure = classifyError(m_reply->error());
         emit failed(m_reply->errorString());
         emit finished();
         return;

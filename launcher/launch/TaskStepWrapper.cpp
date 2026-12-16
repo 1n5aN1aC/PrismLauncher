@@ -14,7 +14,6 @@
  */
 
 #include "TaskStepWrapper.h"
-#include "net/NetJob.h"
 #include "tasks/Task.h"
 
 void TaskStepWrapper::executeTask()
@@ -31,8 +30,6 @@ void TaskStepWrapper::executeTask()
 
 void TaskStepWrapper::proceed()
 {
-    m_connectivityFailuresBefore = NetJob::connectivityFailureCount();
-    m_declinedRetriesBefore = NetJob::declinedRetryCount();
     m_task->start();
 }
 
@@ -45,9 +42,9 @@ void TaskStepWrapper::updateFinished()
         if (m_task->getState() == State::AbortedByUser) {
             m_abortedByUser = true;
         }
-        // The counters also include unrelated downloads, so a declined retry means that connectivity is not (the only) problem here
-        m_failedDueToConnectivity = !m_abortedByUser && NetJob::connectivityFailureCount() != m_connectivityFailuresBefore &&
-                                    NetJob::declinedRetryCount() == m_declinedRetriesBefore;
+        if (!m_abortedByUser) {
+            m_networkFailure = m_task->networkFailure();
+        }
         QString reason = tr("Failed to prepare instance:\n%1\n\n").arg(m_task->failReason());
         m_task.reset();
         emit logLine(reason, MessageLevel::Fatal);

@@ -66,6 +66,9 @@ class ConcurrentTask : public Task {
     //! Adds a task to execute in this ConcurrentTask
     void addTask(Task::Ptr task);
 
+    /// Only caused by the network if all of the failed tasks are
+    NetworkFailure networkFailure() const override;
+
    public slots:
     bool abort() override;
 
@@ -100,6 +103,8 @@ class ConcurrentTask : public Task {
     QHash<Task*, Task::Ptr> m_doing;
     QHash<Task*, Task::Ptr> m_done;
     QHash<Task*, Task::Ptr> m_failed;
+    /// As of when they failed, since a task which is also used elsewhere can be started again
+    QHash<Task*, NetworkFailure> m_networkFailures;
     QHash<Task*, Task::Ptr> m_succeeded;
 
     QHash<QUuid, std::shared_ptr<TaskStepProgress>> m_task_progress;

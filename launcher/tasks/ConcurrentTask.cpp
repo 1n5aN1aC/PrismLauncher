@@ -96,12 +96,25 @@ bool ConcurrentTask::abort()
     return suceedeed;
 }
 
+Task::NetworkFailure ConcurrentTask::networkFailure() const
+{
+    if (m_failed.isEmpty()) {
+        return NetworkFailure::None;
+    }
+    auto failure = NetworkFailure::Offline;
+    for (const auto& task : m_failed) {
+        failure = std::min(failure, m_networkFailures.value(task.get(), NetworkFailure::None));
+    }
+    return failure;
+}
+
 void ConcurrentTask::clear()
 {
     Q_ASSERT(!isRunning());
 
     m_done.clear();
     m_failed.clear();
+    m_networkFailures.clear();
     m_queue.clear();
     m_task_progress.clear();
 
@@ -204,6 +217,7 @@ void ConcurrentTask::subTaskSucceeded(Task::Ptr task)
 
 void ConcurrentTask::subTaskFailed(Task::Ptr task, [[maybe_unused]] const QString& msg)
 {
+    m_networkFailures.insert(task.get(), task->networkFailure());
     subTaskFinished(task, TaskStepState::Failed);
 }
 

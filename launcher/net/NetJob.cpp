@@ -35,9 +35,7 @@
  *      limitations under the License.
  */
 
-#include <atomic>
 #include "NetJob.h"
-#include <QNetworkReply>
 #include "net/Request.h"
 #include "tasks/ConcurrentTask.h"
 
@@ -173,21 +171,6 @@ void NetJob::updateState()
                   .arg(QString::number(m_doing.count()), QString::number(m_done.count()), QString::number(totalSize())));
 }
 
-namespace {
-std::atomic<uint64_t> s_connectivityFailureCount{ 0 };
-std::atomic<uint64_t> s_declinedRetryCount{ 0 };
-}
-
-uint64_t NetJob::connectivityFailureCount()
-{
-    return s_connectivityFailureCount.load(std::memory_order_relaxed);
-}
-
-uint64_t NetJob::declinedRetryCount()
-{
-    return s_declinedRetryCount.load(std::memory_order_relaxed);
-}
-
 QString NetJob::formatCappedFailedFiles(QStringList failed, qsizetype maxDisplayed)
 {
     failed.sort();
@@ -221,26 +204,11 @@ QString NetJob::formatFailureReason(const QString& reason, qsizetype maxUniqueLi
     return unique.join('\n');
 }
 
-bool NetJob::isOnline()
-{
-    return std::ranges::any_of(getFailedActions(), [](const auto& job) {
-        auto err = job->error();
-        // check some errors that are usually associated with the lack of internet
-        return err != QNetworkReply::HostNotFoundError && err != QNetworkReply::NetworkSessionFailedError &&
-               err != QNetworkReply::TemporaryNetworkFailureError;
-    });
-}
-
 void NetJob::emitFailed(QString reason)
 {
-    const bool online = isOnline();
-    if (!getFailedActions().isEmpty() && !online) {
-        s_connectivityFailureCount.fetch_add(1, std::memory_order_relaxed);
-    }
-
 #ifdef LAUNCHER_APPLICATION
 
-    if (APPLICATION_DYN && m_askRetry && online) {
+    if (APPLICATION_DYN && m_askRetry && !getFailedActions().isEmpty() && networkFailure() != NetworkFailure::Offline) {
         auto failed = getFailedActions();
         QWidget* activeWindow = QApplication::activeWindow();
         auto* dialog = new NetworkJobFailedDialog(objectName(), m_try, m_done.size(), failed.size(), activeWindow);
@@ -265,7 +233,6 @@ void NetJob::emitFailed(QString reason)
             } else {
                 // Declining a retry means accepting the failure, it is not an abort: callers rely on failed() to clean up and
                 // to report why the download did not work.
-                s_declinedRetryCount.fetch_add(1, std::memory_order_relaxed);
                 ConcurrentTask::emitFailed(reason);
             }
         };

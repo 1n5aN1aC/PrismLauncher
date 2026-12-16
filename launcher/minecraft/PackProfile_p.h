@@ -24,6 +24,7 @@ struct PackProfileData {
     QTimer m_saveTimer;
     shared_qobject_ptr<ComponentUpdateTask> m_updateTask;
     QString lastUpdateError;
+    Task::NetworkFailure lastUpdateNetworkFailure = Task::NetworkFailure::None;
     bool loaded = false;
     bool interactionDisabled = true;
 };

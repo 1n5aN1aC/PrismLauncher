@@ -33,7 +33,7 @@ class TaskStepWrapper : public LaunchStep {
     void proceed() override;
     bool wasAbortedByUser() const { return m_abortedByUser; }
     bool offlineFallbackEligible() const { return m_offlineFallbackEligible; }
-    bool failedDueToConnectivity() const { return m_failedDueToConnectivity; }
+    NetworkFailure networkFailure() const override { return m_networkFailure; }
    public slots:
     bool abort() override;
 
@@ -44,7 +44,5 @@ class TaskStepWrapper : public LaunchStep {
     Task::Ptr m_task;
     bool m_offlineFallbackEligible = false;
     bool m_abortedByUser = false;
-    bool m_failedDueToConnectivity = false;
-    uint64_t m_connectivityFailuresBefore = 0;
-    uint64_t m_declinedRetriesBefore = 0;
+    NetworkFailure m_networkFailure = NetworkFailure::None;
 };

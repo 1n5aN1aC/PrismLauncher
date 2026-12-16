@@ -14,6 +14,7 @@ class AssetUpdateTask : public Task {
     void executeTask() override;
 
     bool canAbort() const override;
+    NetworkFailure networkFailure() const override { return downloadJob ? downloadJob->networkFailure() : NetworkFailure::None; }
 
    public:
     static QString resourceUrl();

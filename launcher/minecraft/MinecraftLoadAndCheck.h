@@ -28,11 +28,13 @@ class MinecraftLoadAndCheck : public Task {
     void executeTask() override;
 
     bool canAbort() const override;
+    NetworkFailure networkFailure() const override { return m_task ? m_task->networkFailure() : m_networkFailure; }
    public slots:
     bool abort() override;
 
    private:
     MinecraftInstance* m_inst = nullptr;
     Task::Ptr m_task;
+    NetworkFailure m_networkFailure = NetworkFailure::None;
     Net::Mode m_netmode;
 };

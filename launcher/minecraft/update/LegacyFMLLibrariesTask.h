@@ -16,6 +16,7 @@ class LegacyFMLLibrariesTask : public Task {
     void executeTask() override;
 
     bool canAbort() const override;
+    NetworkFailure networkFailure() const override { return downloadJob ? downloadJob->networkFailure() : NetworkFailure::None; }
 
    private slots:
     void fmllibsFinished();

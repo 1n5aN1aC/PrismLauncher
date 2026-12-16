@@ -18,6 +18,7 @@ class ComponentUpdateTask : public Task {
     virtual ~ComponentUpdateTask();
 
     bool canAbort() const override;
+    NetworkFailure networkFailure() const override { return m_networkFailure; }
     bool abort() override;
     Net::Mode netMode();
 
@@ -38,4 +39,5 @@ class ComponentUpdateTask : public Task {
 
    private:
     std::unique_ptr<ComponentUpdateTaskData> d;
+    NetworkFailure m_networkFailure = NetworkFailure::None;
 };

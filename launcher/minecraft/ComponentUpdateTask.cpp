@@ -100,6 +100,7 @@ Net::Mode ComponentUpdateTask::netMode()
 void ComponentUpdateTask::executeTask()
 {
     qCDebug(instanceProfileResolveC) << "Loading components";
+    m_networkFailure = NetworkFailure::None;
     setStatus(tr("Loading components"));
     loadComponents();
 }
@@ -878,6 +879,7 @@ void ComponentUpdateTask::remoteLoadFailed(size_t taskIndex, const QString& msg)
     taskSlot.succeeded = false;
     taskSlot.finished = true;
     taskSlot.error = msg;
+    taskSlot.networkFailure = taskSlot.task->networkFailure();
     d->remoteTasksInProgress--;
     checkIfAllFinished();
 }
@@ -897,8 +899,10 @@ void ComponentUpdateTask::checkIfAllFinished()
     } else {
         // remote load failed... report error and bail
         QStringList allErrorsList;
+        m_networkFailure = NetworkFailure::Offline;
         for (const auto& item : d->remoteLoadStatusList) {
             if (!item.succeeded) {
+                m_networkFailure = std::min(m_networkFailure, item.networkFailure);
                 const ComponentPtr component = d->m_profile->getComponent(item.PackProfileIndex);
                 const QString compLabel = component->m_version.isEmpty()
                                               ? component->getName()

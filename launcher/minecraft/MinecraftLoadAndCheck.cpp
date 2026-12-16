@@ -7,6 +7,8 @@ MinecraftLoadAndCheck::MinecraftLoadAndCheck(MinecraftInstance* inst, Net::Mode 
 
 void MinecraftLoadAndCheck::executeTask()
 {
+    m_task.reset();
+    m_networkFailure = NetworkFailure::None;
     // add offline metadata load task
     auto* components = m_inst->getPackProfile();
     if (m_netmode == Net::Mode::Online && m_inst->settings()->get("UseLatestMinecraftVersion").toBool()) {
@@ -25,6 +27,7 @@ void MinecraftLoadAndCheck::executeTask()
 
     if (!m_task) {
         if (auto err = components->lastUpdateError(); !err.isEmpty()) {
+            m_networkFailure = components->lastUpdateNetworkFailure();
             emitFailed(err);
             return;
         }

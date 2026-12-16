@@ -3,9 +3,11 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QPointer>
 #include <QStringList>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <utility>
 
 /// Minimal HTTP server so that the tests never depend on the Internet.
 class TestServer : public QTcpServer {
@@ -35,6 +37,17 @@ class TestServer : public QTcpServer {
     {
         m_responses.clear();
         requests.clear();
+        m_pending.clear();
+    }
+
+    /// Answers the requests which are hanging
+    void answerPending(const Response& response)
+    {
+        for (const auto& socket : std::exchange(m_pending, {})) {
+            if (socket) {
+                answer(socket, response);
+            }
+        }
     }
 
     QStringList requests;
@@ -56,12 +69,19 @@ class TestServer : public QTcpServer {
         requests << path;
         const auto response = m_responses.value(path, Response{ .status = 404, .body = "not found" });
         if (response.hang) {
+            m_pending.append(socket);
             return;
         }
+        answer(socket, response);
+    }
+
+    static void answer(QTcpSocket* socket, const Response& response)
+    {
         socket->write("HTTP/1.1 " + QByteArray::number(response.status) + " Test\r\nConnection: close\r\nContent-Length: " +
                       QByteArray::number(response.body.size()) + "\r\n\r\n" + response.body);
         socket->disconnectFromHost();
     }
 
     QHash<QString, Response> m_responses;
+    QList<QPointer<QTcpSocket>> m_pending;
 };

@@ -51,6 +51,7 @@
 #include <QCheckBox>
 #include <QInputDialog>
 #include <QList>
+#include <QPointer>
 #include <QPushButton>
 #include <utility>
 
@@ -330,6 +331,9 @@ void LaunchController::login()
                 emitAborted();
                 return;
             }
+            if (m_accountToUse->hasProfile()) {
+                m_accountToUse->fillSession(m_session);
+            }
         }
 
         if (m_actualLaunchMode == LaunchMode::Offline) {
@@ -458,9 +462,11 @@ void LaunchController::readyForLaunch()
 
     QString error;
     if (!m_profiler->check(&error)) {
+        // this controller does not exist anymore after it has failed
+        m_launcher->disconnect(this);
         m_launcher->abort();
-        emitFailed(tr("Profiler startup failed: %1").arg(error));
         QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Profiler check for %1 failed: %2").arg(m_profiler->name(), error));
+        emitFailed(tr("Profiler startup failed: %1").arg(error));
         return;
     }
     BaseProfiler* profilerInstance = m_profiler->createProfiler(m_launcher->instance(), this);
@@ -491,6 +497,7 @@ void LaunchController::readyForLaunch()
         msg.addButton(QMessageBox::Ok);
         msg.setModal(true);
         msg.exec();
+        m_launcher->disconnect(this);
         m_launcher->abort();
         emitFailed(tr("Profiler startup failed: %1").arg(message));
     });
@@ -504,25 +511,74 @@ void LaunchController::onSucceeded()
 
 void LaunchController::onFailed(QString reason)
 {
-    if (!m_retriedOffline && m_accountToUse && m_accountToUse->accountType() == AccountType::Offline &&
-        m_actualLaunchMode == LaunchMode::Normal && m_launcher && !m_launcher->wasAbortedByUser() &&
-        m_launcher->failedStepAllowsOfflineFallback()) {
-        qWarning() << "Online preparation failed for offline account, falling back to offline launch:" << reason;
-        m_retriedOffline = true;
-        m_offlineFallbackReason = reason;
-        m_actualLaunchMode = LaunchMode::Offline;
-        if (m_session) {
-            m_session->launchMode = LaunchMode::Offline;
-        }
-        m_launcher->disconnect(this);
-        QMetaObject::invokeMethod(this, &LaunchController::launchInstance, Qt::QueuedConnection);
+    const auto networkFailure = m_launcher->wasAbortedByUser() ? NetworkFailure::None : m_launcher->networkFailure();
+    const bool canPlayOffline = m_accountToUse && (m_accountToUse->accountType() == AccountType::Offline || m_accountToUse->hasProfile());
+    if (networkFailure == NetworkFailure::None || m_retriedOffline || !canPlayOffline || m_actualLaunchMode != LaunchMode::Normal) {
+        fail(reason);
         return;
     }
 
+    // Queued, since the failed launch task is still in the middle of finishing
+    m_launcher->disconnect(this);
+    QMetaObject::invokeMethod(
+        this,
+        [this, networkFailure, reason] {
+            // Nothing is lost for offline accounts. Otherwise this is up to the user, as it limits what can be done in the game. The same
+            // applies when there is a connection, since the problem may be a temporary one.
+            bool offline = networkFailure == NetworkFailure::Offline && m_accountToUse->accountType() == AccountType::Offline;
+            if (!offline) {
+                // the instance, which owns this controller, could be removed in the meantime
+                const QPointer<LaunchController> self(this);
+                offline = askLaunchOffline(reason);
+                if (!self) {
+                    return;
+                }
+            }
+            if (offline) {
+                launchOffline(reason);
+            } else {
+                fail(reason);
+            }
+        },
+        Qt::QueuedConnection);
+}
+
+bool LaunchController::askLaunchOffline(const QString& reason) const
+{
+    auto text = tr("The instance could not be prepared because of a network problem. It may still be possible to launch it offline, with the "
+                   "files which have already been downloaded.");
+    if (m_accountToUse->accountType() != AccountType::Offline) {
+        text += "\n\n" + tr("You will not be able to join most multiplayer servers.");
+    }
+    QMessageBox box(QMessageBox::Warning, tr("Launch offline?"), text, QMessageBox::NoButton, m_parentWidget);
+    box.setDetailedText(reason.trimmed());
+    const auto* offlineButton = box.addButton(tr("Launch &Offline"), QMessageBox::AcceptRole);
+    auto* cancelButton = box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(cancelButton);
+    box.exec();
+    return box.clickedButton() == offlineButton;
+}
+
+void LaunchController::launchOffline(const QString& reason)
+{
+    qWarning() << "Online preparation failed, launching offline instead:" << reason;
+    m_retriedOffline = true;
+    m_offlineFallbackReason = reason;
+    m_actualLaunchMode = LaunchMode::Offline;
+    m_session->launchMode = LaunchMode::Offline;
+    if (m_accountToUse->accountType() != AccountType::Offline) {
+        // the same player, but without using the access token
+        m_session->MakeOffline(m_session->player_name);
+    }
+    launchInstance();
+}
+
+void LaunchController::fail(const QString& reason)
+{
     if (m_instance->settings()->get("ShowConsoleOnError").toBool()) {
         APPLICATION->showInstanceWindow(m_instance, "console");
     }
-    emitFailed(std::move(reason));
+    emitFailed(reason);
 }
 
 void LaunchController::onProgressRequested(Task* task) const

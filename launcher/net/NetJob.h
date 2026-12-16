@@ -63,9 +63,6 @@ class NetJob : public ConcurrentTask {
     auto getFailedFiles() -> QList<QString>;
     void setAskRetry(bool askRetry);
 
-    static uint64_t connectivityFailureCount();
-    /// How often the user declined to retry a failed job. Such failures were seen by the user, and not caused by missing connectivity.
-    static uint64_t declinedRetryCount();
     static QString formatCappedFailedFiles(QStringList failed, qsizetype maxDisplayed = 10);
     static QString formatFailureReason(const QString& reason, qsizetype maxUniqueLines = 10);
 
@@ -79,7 +76,6 @@ class NetJob : public ConcurrentTask {
 
    protected:
     void updateState() override;
-    bool isOnline();
 
    private:
     QNetworkAccessManager* m_network;

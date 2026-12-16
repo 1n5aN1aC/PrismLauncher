@@ -75,6 +75,8 @@ class LaunchController : public Task {
    private:
     void login();
     void launchInstance();
+    void launchOffline(const QString& reason);
+    bool askLaunchOffline(const QString& reason) const;
     void decideAccount();
     LaunchDecision decideLaunchMode();
     bool askPlayDemo() const;
@@ -86,6 +88,7 @@ class LaunchController : public Task {
 
     void onSucceeded();
     void onFailed(QString reason);
+    void fail(const QString& reason);
     void onProgressRequested(Task* task) const;
 
    private:

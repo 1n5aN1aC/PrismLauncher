@@ -21,6 +21,8 @@
 #include <QNetworkReply>
 #include <QSet>
 
+#include "tasks/Task.h"
+
 namespace Net {
 inline bool isApplicationError(QNetworkReply::NetworkError x)
 {
@@ -55,5 +57,26 @@ inline bool isServerError(QNetworkReply::NetworkError x)
                                                         // Qt doesn't have it mapped. Unknown covers it
                                                         QNetworkReply::UnknownServerError };
     return errors.contains(x);
+}
+
+inline Task::NetworkFailure classifyError(QNetworkReply::NetworkError error)
+{
+    switch (error) {
+        case QNetworkReply::NoError:
+            return Task::NetworkFailure::None;
+        // errors that are usually associated with the lack of internet
+        case QNetworkReply::HostNotFoundError:
+        case QNetworkReply::NetworkSessionFailedError:
+        case QNetworkReply::TemporaryNetworkFailureError:
+            return Task::NetworkFailure::Offline;
+        default:
+            break;
+    }
+    // See the documentation of QNetworkReply::NetworkError: 1-99 are problems with the connection (timeouts are reported as
+    // OperationCanceledError), 101-199 with the proxy, and 401-499 with the server. Everything else depends on what was requested.
+    if (error < QNetworkReply::ContentAccessDenied || error >= QNetworkReply::InternalServerError) {
+        return Task::NetworkFailure::Connection;
+    }
+    return Task::NetworkFailure::None;
 }
 }  // namespace Net

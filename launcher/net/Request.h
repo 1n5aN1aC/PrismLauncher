@@ -147,6 +147,7 @@ class Request : public Task {
     void setUrl(QUrl url) { m_url = std::move(url); }
     int replyStatusCode() const;
     QNetworkReply::NetworkError error() const;
+    NetworkFailure networkFailure() const override { return m_networkFailure; }
     QString errorString() const;
 
    private:
@@ -182,6 +183,7 @@ class Request : public Task {
     /// the network reply
     std::unique_ptr<QNetworkReply> m_reply;
     QByteArray m_errorResponse;
+    NetworkFailure m_networkFailure = NetworkFailure::None;
 
     /// source URL
     QUrl m_url;

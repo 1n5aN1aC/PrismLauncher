@@ -29,6 +29,8 @@ NetworkJobFailedDialog::NetworkJobFailedDialog(const QString& jobName, const int
     : QDialog(parent), m_ui(new Ui::NetworkJobFailedDialog)
 {
     m_ui->setupUi(this);
+    // this only gives up on the download, whatever needs it decides how to continue
+    m_ui->dialogButtonBox->button(QDialogButtonBox::Abort)->setText(tr("Do &Not Retry"));
     m_ui->failLabel->setText(m_ui->failLabel->text().arg(jobName));
     if (failed == requests) {
         m_ui->requestCountLabel->setText(tr("All %1 requests have failed after %2 attempts").arg(failed).arg(attempts));
