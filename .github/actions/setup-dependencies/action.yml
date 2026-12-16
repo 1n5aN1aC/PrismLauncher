@@ -12,12 +12,6 @@ inputs:
   msystem:
     description: MSYS2 subsystem to use
     required: false
-  vcvars-arch:
-    description: Visual Studio architecture to use
-    required: false
-  qt-architecture:
-    description: Qt architecture
-    required: false
   qt-version:
     description: Version of Qt to use
     required: true
@@ -44,16 +38,15 @@ runs:
       with:
         build-type: ${{ inputs.build-type }}
         msystem: ${{ inputs.msystem }}
-        vcvars-arch: ${{ inputs.vcvars-arch }}
 
     # TODO(@getchoo): Get this working on MSYS2!
     - name: Setup ccache
-      if: ${{ (runner.os != 'Windows' || inputs.msystem == '') && inputs.build-type == 'Debug' }}
+      if: ${{ runner.os != 'Windows' && inputs.build-type == 'Debug' }}
       uses: hendrikmuhs/ccache-action@v1.2.23
       with:
         variant: sccache
         max-size: 500M
-        create-symlink: ${{ runner.os != 'Windows' }}
+        create-symlink: true
         key: ${{ runner.os }}-${{ runner.arch }}-${{ inputs.artifact-name }}-sccache
 
     - name: Use ccache on debug builds
@@ -61,7 +54,7 @@ runs:
       shell: bash
       env:
         # Only use ccache on MSYS2
-        CCACHE_VARIANT: ${{ (runner.os == 'Windows' && inputs.msystem != '') && 'ccache' || 'sccache' }}
+        CCACHE_VARIANT: ${{ runner.os == 'Windows' && 'ccache' || 'sccache' }}
       run: |
         echo "CMAKE_C_COMPILER_LAUNCHER=$CCACHE_VARIANT" >> "$GITHUB_ENV"
         echo "CMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_VARIANT" >> "$GITHUB_ENV"
@@ -89,11 +82,7 @@ runs:
         	vcpkg_platform=linux
         	;;
         "Windows")
-        	if [[ "${{ inputs.msystem }}" != "" ]]; then
-        		vcpkg_platform=mingw-static-release
-        	else
-        		vcpkg_platform=windows
-        	fi
+        	vcpkg_platform=mingw-static-release
         	;;
         *)
         	echo "# 🚨 The platform \"$platform\" is not supported by vcpkg in CI!" >>"$GITHUB_STEP_SUMMARY"

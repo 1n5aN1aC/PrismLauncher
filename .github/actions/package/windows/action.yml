@@ -12,9 +12,6 @@ inputs:
   artifact-name:
     description: Name of the uploaded artifact
     required: true
-  msystem:
-    description: MSYS2 subsystem to use
-    required: false
   azure-client-id:
     description: Client ID for the Azure Signer Application
     required: true
@@ -31,14 +28,12 @@ runs:
   steps:
       # NOTE: Avoid multiple matches for DLLs with CMake
       # This will fallback to those provided by the toolchain (i.e., MSYS2, llvm-mingw)
-    - name: Cleanup Qt install (MinGW)
-      if: ${{ inputs.msystem != '' }}
+    - name: Cleanup Qt install
       shell: msys2 {0}
       run: |
         rm -f "$QT_ROOT_DIR"/bin/lib{c++,unwind}.dll
 
-    - name: Package (MinGW)
-      if: ${{ inputs.msystem != '' }}
+    - name: Package
       shell: msys2 {0}
       env:
         BUILD_DIR: build
@@ -47,19 +42,6 @@ runs:
         cmake --install ${{ env.BUILD_DIR }} --config ${{ inputs.build-type }}
         touch ${{ env.INSTALL_DIR }}/manifest.txt
         for l in $(find ${{ env.INSTALL_DIR }} -type f); do l=$(cygpath -u $l); l=${l#$(pwd)/}; l=${l#${{ env.INSTALL_DIR }}/}; l=${l#./}; echo $l; done >> ${{ env.INSTALL_DIR }}/manifest.txt
-
-    - name: Package (MSVC)
-      if: ${{ inputs.msystem == '' }}
-      shell: pwsh
-      env:
-        BUILD_DIR: build
-        INSTALL_DIR: install
-      run: |
-        cmake --install ${{ env.BUILD_DIR }} --config ${{ inputs.build-type }}
-
-        cd ${{ github.workspace }}
-
-        Get-ChildItem ${{ env.INSTALL_DIR }} -Recurse | ForEach FullName | Resolve-Path -Relative | %{ $_.TrimStart('.\') } | %{ $_.TrimStart('${{ env.INSTALL_DIR }}') } | %{ $_.TrimStart('\') } | Out-File -FilePath ${{ env.INSTALL_DIR }}/manifest.txt
 
     - name: Emit warning for unsigned builds
       if: ${{ env.CI_HAS_ACCESS_TO_AZURE == '' || inputs.azure-client-id == '' }}
@@ -102,8 +84,7 @@ runs:
         exclude-azure-developer-cli-credential: true
         exclude-interactive-browser-credential: true
 
-    - name: Package (MinGW, portable)
-      if: ${{ inputs.msystem != '' }}
+    - name: Package (portable)
       shell: msys2 {0}
       env:
         BUILD_DIR: build
@@ -114,20 +95,6 @@ runs:
         cmake --install ${{ env.BUILD_DIR }} --config ${{ inputs.build-type }} --prefix ${{ env.INSTALL_PORTABLE_DIR }} --component portable
         # The updater moves everything in the manifest to a backup, so UserData must never be listed
         for l in $(find ${{ env.INSTALL_PORTABLE_DIR }} -path ${{ env.INSTALL_PORTABLE_DIR }}/UserData -prune -o -type f -print); do l=$(cygpath -u $l); l=${l#$(pwd)/}; l=${l#${{ env.INSTALL_PORTABLE_DIR }}/}; l=${l#./}; echo $l; done >> ${{ env.INSTALL_PORTABLE_DIR }}/manifest.txt
-
-    - name: Package (MSVC, portable)
-      if: ${{ inputs.msystem == '' }}
-      shell: pwsh
-      env:
-        BUILD_DIR: build
-        INSTALL_DIR: install
-        INSTALL_PORTABLE_DIR: install-portable
-      run: |
-        cp -r ${{ env.INSTALL_DIR }} ${{ env.INSTALL_PORTABLE_DIR }}  # cmake install on Windows is slow, let's just copy instead
-        cmake --install ${{ env.BUILD_DIR }} --config ${{ inputs.build-type }} --prefix ${{ env.INSTALL_PORTABLE_DIR }} --component portable
-
-        # The updater moves everything in the manifest to a backup, so UserData must never be listed
-        Get-ChildItem ${{ env.INSTALL_PORTABLE_DIR }} -Recurse | ForEach FullName | Resolve-Path -Relative | %{ $_.TrimStart('.\') } | %{ $_.TrimStart('${{ env.INSTALL_PORTABLE_DIR }}') } | %{ $_.TrimStart('\') } | Where-Object { $_ -notmatch '^UserData(\\|$)' } | Out-File -FilePath ${{ env.INSTALL_PORTABLE_DIR }}/manifest.txt
 
     - name: Package (installer)
       shell: pwsh
