@@ -50,16 +50,9 @@ jobs:
 
           tar --exclude='.git' -czf ApocalypseMC-${{ env.VERSION }}.tar.gz ApocalypseMC-${{ env.VERSION }}
 
-          for d in ApocalypseMC-Windows-MinGW-w64*; do
-            cd "${d}" || continue
-            INST="$(echo -n ${d} | grep -o Setup || true)"
-            PORT="$(echo -n ${d} | grep -o Portable || true)"
-            NAME="ApocalypseMC-Windows-MinGW-w64"
-            test -z "${PORT}" || NAME="${NAME}-Portable"
-            test -z "${INST}" || mv ApocalypseMC-*.exe ../${NAME}-Setup-${{ env.VERSION }}.exe
-            test -n "${INST}" || zip -r -9 "../${NAME}-${{ env.VERSION }}.zip" *
-            cd ..
-          done
+          mv ApocalypseMC-Windows-MinGW-w64-Setup*/ApocalypseMC-Setup.exe ApocalypseMC-Windows-MinGW-w64-Setup-${{ env.VERSION }}.exe
+          cd ApocalypseMC-Windows-MinGW-w64-Portable*/
+          zip -r -9 "../ApocalypseMC-Windows-MinGW-w64-Portable-${{ env.VERSION }}.zip" *
 
       - name: Create release
         id: create_release
@@ -75,7 +68,6 @@ jobs:
             ApocalypseMC-Linux-x86_64.AppImage
             ApocalypseMC-Linux-x86_64.AppImage.zsync
             ApocalypseMC-Linux-Qt6-Portable-${{ env.VERSION }}.tar.gz
-            ApocalypseMC-Windows-MinGW-w64-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MinGW-w64-Portable-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MinGW-w64-Setup-${{ env.VERSION }}.exe
             ApocalypseMC-${{ env.VERSION }}.tar.gz
