@@ -42,12 +42,14 @@ void EnsureOfflineLibraries::executeTask()
         return;
     }
 
-    emit logLine("Missing libraries:", MessageLevel::Error);
+    emit logLine(tr("Missing libraries:"), MessageLevel::Error);
     for (const auto& jar : missing) {
         emit logLine("  " + jar, MessageLevel::Error);
     }
-    emit logLine(tr("\nThis instance cannot be launched because some libraries are missing or have not been downloaded yet. Please "
-                    "try again in online mode with a working Internet connection"),
-                 MessageLevel::Fatal);
-    emitFailed("Required libraries are missing");
+    const QString message =
+        tr("Cannot launch in Offline Mode because %n required library file(s) are missing.\n"
+           "Disable Offline Mode and launch once with an Internet connection to download them.",
+           nullptr, static_cast<int>(missing.size()));
+    emit logLine("\n" + message, MessageLevel::Fatal);
+    emitFailed(message);
 }
