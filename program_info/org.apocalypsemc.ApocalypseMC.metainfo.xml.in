@@ -24,50 +24,12 @@
       <li>And cat :3</li>
     </ul>
   </description>
-  <screenshots>
-    <screenshot type="default">
-      <caption>The main ApocalypseMC window</caption>
-      <image type="source" width="1030" height="764">https://apocalypsemc.org/img/screenshots/LauncherDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Modpack installation</caption>
-      <image type="source" width="1126" height="850">https://apocalypsemc.org/img/screenshots/ModpackInstallDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Modpack updating</caption>
-      <image type="source" width="930" height="677">https://apocalypsemc.org/img/screenshots/ModpackUpdateDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Mod installation</caption>
-      <image type="source" width="848" height="558">https://apocalypsemc.org/img/screenshots/ModInstallDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Mod updating</caption>
-      <image type="source" width="860" height="748">https://apocalypsemc.org/img/screenshots/ModUpdateDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Instance management</caption>
-      <image type="source" width="960" height="659">https://apocalypsemc.org/img/screenshots/PropertiesDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Cat :3</caption>
-      <image type="source" width="1042" height="754">https://apocalypsemc.org/img/screenshots/LauncherCatDark.png</image>
-    </screenshot>
-    <screenshot>
-      <caption>Customization</caption>
-      <image type="source" width="1040" height="752">https://apocalypsemc.org/img/screenshots/CustomizeDark.png</image>
-    </screenshot>
-  </screenshots>
   <releases>
     <release version="@Launcher_VERSION_NAME@" date="@Launcher_BUILD_TIMESTAMP@"></release>
   </releases>
-  <url type="homepage">https://apocalypsemc.org/</url>
-  <url type="bugtracker">https://github.com/ApocalypseMC/ApocalypseMC/issues</url>
-  <url type="faq">https://apocalypsemc.org/wiki/overview/faq/</url>
-  <url type="help">https://apocalypsemc.org/wiki/</url>
-  <url type="translate">https://hosted.weblate.org/projects/apocalypsemc/launcher</url>
-  <url type="contact">https://apocalypsemc.org/discord</url>
-  <url type="vcs-browser">https://github.com/ApocalypseMC/ApocalypseMC</url>
+  <url type="homepage">https://github.com/1n5aN1aC/PrismLauncher</url>
+  <url type="bugtracker">https://github.com/1n5aN1aC/PrismLauncher/issues</url>
+  <url type="vcs-browser">https://github.com/1n5aN1aC/PrismLauncher</url>
   <content_rating type="oars-1.1">
     <content_attribute id="violence-fantasy">moderate</content_attribute>
     <content_attribute id="social-chat">intense</content_attribute>
