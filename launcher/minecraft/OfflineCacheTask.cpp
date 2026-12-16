@@ -18,7 +18,6 @@
 #include "OfflineCacheTask.h"
 
 #include <algorithm>
-#include <QSysInfo>
 
 #include "Application.h"
 #include "FileSystem.h"
@@ -39,41 +38,6 @@
 #include "settings/INISettingsObject.h"
 #include "tasks/ConcurrentTask.h"
 #include "tasks/SequentialTask.h"
-
-namespace {
-
-QString detectRealArch()
-{
-    QString arch = APPLICATION->settings()->get("JavaRealArchitecture").toString();
-    if (!arch.isEmpty()) {
-        return arch;
-    }
-    const QString cpu = QSysInfo::currentCpuArchitecture();
-    if (cpu == QStringLiteral("x86_64")) {
-        return QStringLiteral("amd64");
-    }
-    if (cpu == QStringLiteral("arm64")) {
-        return QStringLiteral("aarch64");
-    }
-    if (cpu == QStringLiteral("i386")) {
-        return QStringLiteral("x86");
-    }
-    return cpu;
-}
-
-QString detectJavaArch(const QString& realArch)
-{
-    QString arch = APPLICATION->settings()->get("JavaArchitecture").toString();
-    if (!arch.isEmpty()) {
-        return arch;
-    }
-    if (realArch == QStringLiteral("x86") || realArch == QStringLiteral("i386")) {
-        return QStringLiteral("32");
-    }
-    return QStringLiteral("64");
-}
-
-}  // namespace
 
 OfflineCacheTask::OfflineCacheTask(QStringList mcVersions, bool includeLoaders, bool downloadJava)
     : m_mcVersions(std::move(mcVersions)), m_includeLoaders(includeLoaders), m_downloadJava(downloadJava)
@@ -274,14 +238,6 @@ void OfflineCacheTask::runNextTarget()
     auto settings = std::make_unique<INISettingsObject>(FS::PathCombine(instDir, QStringLiteral("instance.cfg")));
     m_currentInstance = std::make_shared<MinecraftInstance>(APPLICATION->settings(), std::move(settings), instDir);
     m_currentInstance->setName(target.label);
-
-    // Ensure RuntimeContext has a valid architecture so LWJGL natives are downloaded
-    const QString realArch = detectRealArch();
-    const QString javaArch = detectJavaArch(realArch);
-    m_currentInstance->settings()->set("OverrideJavaLocation", true);
-    m_currentInstance->settings()->set("JavaArchitecture", javaArch);
-    m_currentInstance->settings()->set("JavaRealArchitecture", realArch);
-    m_currentInstance->updateRuntimeContext();
 
     auto components = m_currentInstance->getPackProfile();
     components->buildingFromScratch();

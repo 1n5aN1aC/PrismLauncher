@@ -29,8 +29,17 @@ class EnsureOfflineLibraries : public LaunchStep {
     ~EnsureOfflineLibraries() override = default;
 
     void executeTask() override;
-    bool canAbort() const override { return false; }
+    bool canAbort() const override { return m_processors != nullptr; }
+
+   public slots:
+    bool abort() override;
 
    private:
+    void checkAssets();
+    void checkForgeProcessors();
+    /// Asks whether to launch anyway, and fails otherwise
+    bool confirmProblem(const QString& title, const QString& problem, const QString& details = {});
+
+    Task::Ptr m_processors;
     MinecraftInstance* m_instance;
 };

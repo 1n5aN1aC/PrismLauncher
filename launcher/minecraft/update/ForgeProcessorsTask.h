@@ -34,6 +34,12 @@ class ForgeProcessorsTask : public Task {
     ForgeProcessorsTask(MinecraftInstance* inst, std::shared_ptr<QString> sharedJavaPath = nullptr);
     ~ForgeProcessorsTask() override;
 
+    /// Only use this Java, instead of looking for a compatible one
+    void setJavaPath(const QString& path) { m_javaPath = path; }
+
+    /// Fail if anything would have to be downloaded
+    void setOffline(bool offline) { m_offline = offline; }
+
     void executeTask() override;
     bool canAbort() const override { return true; }
 
@@ -48,9 +54,12 @@ class ForgeProcessorsTask : public Task {
 
    private:
     void killProcess();
+    void findJava();
+    void runProcessors();
 
     MinecraftInstance* m_inst = nullptr;
     QString m_javaPath;
+    bool m_offline = false;
     std::shared_ptr<QString> m_sharedJavaPath;
     std::unique_ptr<QTemporaryDir> m_tempDir;
     QProcess* m_process = nullptr;

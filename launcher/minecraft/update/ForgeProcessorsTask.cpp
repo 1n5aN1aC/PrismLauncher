@@ -28,6 +28,7 @@
 #include "minecraft/LaunchProfile.h"
 #include "minecraft/Library.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/OfflineReadiness.h"
 #include "minecraft/PackProfile.h"
 
 namespace {
@@ -76,7 +77,7 @@ void ForgeProcessorsTask::executeTask()
     }
 
     auto profile = m_inst->getPackProfile()->getProfile();
-    if (!profile || profile->getMainClass() != QStringLiteral("io.github.zekerzhayard.forgewrapper.installer.Main")) {
+    if (!profile || !OfflineReadiness::needsForgeProcessors(*profile)) {
         emitSucceeded();
         return;
     }
@@ -85,6 +86,22 @@ void ForgeProcessorsTask::executeTask()
         m_javaPath = *m_sharedJavaPath;
     }
 
+    auto* javas = APPLICATION->javalist();
+    if (m_javaPath.isEmpty() && !javas->isLoaded()) {
+        setStatus(tr("Looking for a compatible Java..."));
+        connect(javas->getLoadTask().get(), &Task::finished, this, &ForgeProcessorsTask::findJava);
+        return;
+    }
+    findJava();
+}
+
+void ForgeProcessorsTask::findJava()
+{
+    if (!isRunning()) {
+        return;
+    }
+
+    auto profile = m_inst->getPackProfile()->getProfile();
     const auto compatibleMajors = profile->getCompatibleJavaMajors();
 
     if (m_javaPath.isEmpty()) {
@@ -134,6 +151,13 @@ void ForgeProcessorsTask::executeTask()
         return;
     }
 
+    runProcessors();
+}
+
+void ForgeProcessorsTask::runProcessors()
+{
+    auto profile = m_inst->getPackProfile()->getProfile();
+
     const QString helperJar = APPLICATION->getJarPath(QStringLiteral("ForgeProcessors.jar"));
     if (helperJar.isEmpty()) {
         emitFailed(tr("ForgeProcessors.jar helper is missing from the launcher installation."));
@@ -182,6 +206,9 @@ void ForgeProcessorsTask::executeTask()
     QStringList args;
     args << QStringLiteral("-Djava.awt.headless=true");
     args << QStringLiteral("-Djava.io.tmpdir=%1").arg(m_tempDir->path());
+    if (m_offline) {
+        args << QStringLiteral("-Dforgeprocessors.offline=true");
+    }
     args << QStringLiteral("-cp") << cp;
     args << QStringLiteral("ForgeProcessors");
     args << librariesDir << minecraftJar << installerJar;

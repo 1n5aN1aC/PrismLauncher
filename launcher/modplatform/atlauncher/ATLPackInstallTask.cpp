@@ -81,6 +81,9 @@ PackInstallTask::PackInstallTask(UserInteractionSupport* support, QString packNa
 
 bool PackInstallTask::abort()
 {
+    if (m_gameFilesTask) {
+        return InstanceTask::abort();
+    }
     if (m_abortable) {
         return m_jobPtr->abort();
     }

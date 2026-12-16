@@ -82,6 +82,21 @@ void EnsureJavaRuntimeTask::executeTask()
 
 void EnsureJavaRuntimeTask::findOrDownloadJava()
 {
+    auto* javas = APPLICATION->javalist();
+    if (!m_compatibleMajors.isEmpty() && !javas->isLoaded()) {
+        setStatus(tr("Looking for a compatible Java..."));
+        connect(javas->getLoadTask().get(), &Task::finished, this, &EnsureJavaRuntimeTask::useDetectedOrDownloadJava);
+        return;
+    }
+    useDetectedOrDownloadJava();
+}
+
+void EnsureJavaRuntimeTask::useDetectedOrDownloadJava()
+{
+    if (!isRunning() || handleAborted()) {
+        return;
+    }
+
     // 2. Check if any compatible Java is already detected in javalist()
     if (!m_compatibleMajors.isEmpty()) {
         if (auto* javas = APPLICATION->javalist()) {

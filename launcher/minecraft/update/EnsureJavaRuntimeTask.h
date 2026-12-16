@@ -44,6 +44,7 @@ class EnsureJavaRuntimeTask : public Task {
    private:
     void tryNextMajorJava();
     void findOrDownloadJava();
+    void useDetectedOrDownloadJava();
     void downloadJava(Meta::Version::Ptr version);
     void installJava(const Java::MetadataPtr& runtime, const QString& finalPath, const QString& finalJavaExe);
     void wireSubTask(Task* task);

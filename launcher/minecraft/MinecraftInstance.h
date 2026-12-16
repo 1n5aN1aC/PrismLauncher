@@ -122,6 +122,9 @@ class MinecraftInstance : public BaseInstance {
 
     //////  Launch stuff //////
     QList<Task::Ptr> createUpdateTask() override;
+    /// Everything that has to be done once while online, before the instance can be launched without an Internet connection.
+    /// Launching does this by itself, so it is only needed for downloading the game files in advance.
+    QList<Task::Ptr> createDownloadTasks();
     LaunchTask* createLaunchTask(AuthSessionPtr account, MinecraftTarget::Ptr targetToJoin) override;
     QStringList extraArguments() override;
     QStringList verboseDescription(AuthSessionPtr session, MinecraftTarget::Ptr targetToJoin) override;

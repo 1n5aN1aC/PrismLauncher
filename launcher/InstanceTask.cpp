@@ -144,21 +144,17 @@ void InstanceTask::downloadFiles(MinecraftInstance* inst)
     setAbortButtonText(tr("Skip"));
     qDebug() << "Downloading game files";
 
-    auto updateTasks = inst->createUpdateTask();
-    if (updateTasks.isEmpty()) {
-        emitSucceeded();
-        return;
-    }
     auto task = makeShared<SequentialTask>();
     task->addTask(makeShared<MinecraftLoadAndCheck>(inst, Net::Mode::Online));
-    for (const auto& t : updateTasks) {
+    for (const auto& t : inst->createDownloadTasks()) {
         task->addTask(t);
     }
     connect(task.get(), &Task::finished, this, [this, task] {
         if (!isRunning()) {
             return;
         }
-        if (!task->wasSuccessful()) {
+        // skipping the download is not an error
+        if (task->getState() == State::Failed) {
             CustomMessageBox::selectable(QApplication::activeWindow(), tr("Error"),
                                          tr("Could not download game files: %1").arg(task->failReason()), QMessageBox::Warning)
                 ->show();

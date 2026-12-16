@@ -231,6 +231,8 @@ set(MINECRAFT_SOURCES
     minecraft/update/LibrariesTask.h
     minecraft/update/EnsureJavaRuntimeTask.cpp
     minecraft/update/EnsureJavaRuntimeTask.h
+    minecraft/update/PrepareJavaTask.cpp
+    minecraft/update/PrepareJavaTask.h
     minecraft/update/ForgeProcessorsTask.cpp
     minecraft/update/ForgeProcessorsTask.h
     minecraft/LoaderVersionResolver.cpp
@@ -239,6 +241,8 @@ set(MINECRAFT_SOURCES
     minecraft/OfflineCacheTask.h
     minecraft/OfflineCacheUtils.cpp
     minecraft/OfflineCacheUtils.h
+    minecraft/OfflineReadiness.cpp
+    minecraft/OfflineReadiness.h
 
     minecraft/launch/ClaimAccount.cpp
     minecraft/launch/ClaimAccount.h

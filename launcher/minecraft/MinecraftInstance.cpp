@@ -71,8 +71,10 @@
 
 #include "minecraft/update/AssetUpdateTask.h"
 #include "minecraft/update/FoldersTask.h"
+#include "minecraft/update/ForgeProcessorsTask.h"
 #include "minecraft/update/LegacyFMLLibrariesTask.h"
 #include "minecraft/update/LibrariesTask.h"
+#include "minecraft/update/PrepareJavaTask.h"
 
 #include "java/JavaUtils.h"
 
@@ -1140,6 +1142,25 @@ QList<LaunchStep::Ptr> MinecraftInstance::createUpdateTask()
         // assets update
         makeShared<AssetUpdateTask>(this),
     };
+}
+
+QList<Task::Ptr> MinecraftInstance::createDownloadTasks()
+{
+    auto java = std::make_shared<PreparedJava>();
+    auto processors = makeShared<ForgeProcessorsTask>(this, std::shared_ptr<QString>(java, &java->path));
+
+    QList<Task::Ptr> tasks{ makeShared<PrepareJavaTask>(this, java) };
+    for (const auto& task : createUpdateTask()) {
+        tasks.append(task);
+    }
+    tasks.append(processors);
+    // without automatic downloads, selecting a Java can be left for later
+    auto* global = APPLICATION->settings();
+    if (BuildConfig.JAVA_DOWNLOADER_ENABLED && global->get("AutomaticJavaSwitch").toBool() &&
+        global->get("AutomaticJavaDownload").toBool()) {
+        tasks.append(makeShared<RequireJavaTask>(java));
+    }
+    return tasks;
 }
 
 LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, MinecraftTarget::Ptr targetToJoin)

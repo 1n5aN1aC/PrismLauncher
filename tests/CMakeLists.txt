@@ -66,7 +66,7 @@ endforeach()
 # Tests that need a fully initialized Application. They run in their own process, offscreen, with a temporary data directory.
 add_executable(LauncherIntegrationTests integration/OfflineIntegration_test.cpp integration/TestServer.h)
 target_link_libraries(LauncherIntegrationTests PRIVATE Launcher_logic Qt${QT_VERSION_MAJOR}::Test)
-add_dependencies(LauncherIntegrationTests JavaCheck)
+add_dependencies(LauncherIntegrationTests JavaCheck ForgeProcessors)
 ecm_mark_as_test(LauncherIntegrationTests)
 # a small runtime is created with jlink to test the installation of Java, these tests are skipped without it
 get_filename_component(JAVA_BIN_DIR "${Java_JAVAC_EXECUTABLE}" DIRECTORY)

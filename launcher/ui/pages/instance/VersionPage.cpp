@@ -420,12 +420,8 @@ void VersionPage::on_actionDownload_All_triggered()
         return;
     }
 
-    auto updateTasks = m_inst->createUpdateTask();
-    if (updateTasks.isEmpty()) {
-        return;
-    }
     auto task = makeShared<SequentialTask>();
-    for (const auto& t : updateTasks) {
+    for (const auto& t : m_inst->createDownloadTasks()) {
         task->addTask(t);
     }
     ProgressDialog tDialog(this);

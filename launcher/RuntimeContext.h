@@ -45,6 +45,14 @@ struct RuntimeContext {
     {
         javaArchitecture = instanceSettings->get("JavaArchitecture").toString();
         javaRealArchitecture = instanceSettings->get("JavaRealArchitecture").toString();
+        // Java is only checked when launching, but the libraries for this system may be needed earlier
+        if (javaRealArchitecture.isEmpty()) {
+            javaRealArchitecture = SysInfo::useQTForArch();
+        }
+        if (javaArchitecture.isEmpty()) {
+            const QString mapped = mappedJavaRealArchitecture();
+            javaArchitecture = mapped == "x86" || mapped == "arm32" ? "32" : "64";
+        }
     }
 
     QString getClassifier() const { return system + "-" + mappedJavaRealArchitecture(); }

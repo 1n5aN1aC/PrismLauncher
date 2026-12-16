@@ -129,6 +129,10 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
     }
 
     QJsonValue objects = root.value("objects");
+    if (!objects.isObject()) {
+        qCritical() << "Assets index file" << path << "does not contain any objects";
+        return false;
+    }
     QVariantMap map = objects.toVariant().toMap();
 
     for (QVariantMap::const_iterator iter = map.begin(); iter != map.end(); ++iter) {
@@ -149,6 +153,11 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
             } else if (key == "size") {
                 object.size = value.toLongLong();
             }
+        }
+
+        if (object.hash.isEmpty() || !nestedObjects.contains("size")) {
+            qCritical() << "Assets index file" << path << "contains an invalid object:" << iter.key();
+            return false;
         }
 
         index.objects.insert(iter.key(), object);

@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMessageBox>
 #include <QProcess>
 #include <QRadioButton>
 #include <QTemporaryDir>
@@ -19,6 +20,7 @@
 #include "Application.h"
 #include "BuildConfig.h"
 #include "InstanceList.h"
+#include "InstanceTask.h"
 #include "SysInfo.h"
 #include "TestServer.h"
 #include "java/JavaUtils.h"
@@ -26,14 +28,18 @@
 #include "launch/LaunchTask.h"
 #include "launch/steps/CheckJava.h"
 #include "minecraft/MinecraftInstance.h"
+#include "minecraft/OfflineReadiness.h"
 #include "minecraft/PackProfile.h"
 #include "minecraft/launch/AutoInstallJava.h"
+#include "minecraft/launch/EnsureOfflineLibraries.h"
 #include "minecraft/launch/VerifyJavaInstall.h"
 #include "minecraft/update/EnsureJavaRuntimeTask.h"
+#include "minecraft/update/PrepareJavaTask.h"
 #include "modplatform/technic/SingleZipPackInstallTask.h"
 #include "net/NetJob.h"
 #include "net/Request.h"
 #include "settings/INISettingsObject.h"
+#include "tasks/SequentialTask.h"
 #include "ui/dialogs/NetworkJobFailedDialog.h"
 #include "ui/setupwizard/AutoJavaWizardPage.h"
 
@@ -77,6 +83,23 @@ NetworkJobFailedDialog* findRetryDialog()
     return nullptr;
 }
 
+/// Declines every retry while it exists
+class RetryDecliner {
+   public:
+    RetryDecliner()
+    {
+        QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [] {
+            if (auto* dialog = findRetryDialog()) {
+                dialog->reject();
+            }
+        });
+        m_timer.start(20);
+    }
+
+   private:
+    QTimer m_timer;
+};
+
 QStringList s_setupPages;
 
 /// The setup wizard blocks the constructor of the Application. Notes which pages it shows, and accepts it.
@@ -107,19 +130,23 @@ class OfflineIntegrationTest : public QObject {
 
     TestServer m_server;
 
-    std::unique_ptr<MinecraftInstance> makeInstance(const QString& id)
+    std::unique_ptr<MinecraftInstance> makeInstance(const QString& id, const QJsonObject& extraMetadata = {})
     {
         const QString root = QDir::current().absoluteFilePath("test-instances/" + id);
         QDir(root).removeRecursively();
         writeFile(root + "/mmc-pack.json",
                   json({ { "formatVersion", 1 },
                          { "components", QJsonArray{ QJsonObject{ { "uid", "net.minecraft" }, { "version", "1.0-test" } } } } }));
-        writeFile(root + "/patches/net.minecraft.json", json({ { "formatVersion", 1 },
-                                                               { "uid", "net.minecraft" },
-                                                               { "name", "Minecraft" },
-                                                               { "version", "1.0-test" },
-                                                               { "compatibleJavaMajors", QJsonArray{ kJavaMajor } },
-                                                               { "compatibleJavaName", kJavaName } }));
+        QJsonObject metadata{ { "formatVersion", 1 },
+                              { "uid", "net.minecraft" },
+                              { "name", "Minecraft" },
+                              { "version", "1.0-test" },
+                              { "compatibleJavaMajors", QJsonArray{ kJavaMajor } },
+                              { "compatibleJavaName", kJavaName } };
+        for (auto extra = extraMetadata.begin(); extra != extraMetadata.end(); ++extra) {
+            metadata[extra.key()] = extra.value();
+        }
+        writeFile(root + "/patches/net.minecraft.json", json(metadata));
         auto instance =
             std::make_unique<MinecraftInstance>(APPLICATION->settings(), std::make_unique<INISettingsObject>(root + "/instance.cfg"), root);
         instance->setName(id);
@@ -224,6 +251,129 @@ class OfflineIntegrationTest : public QObject {
         launch->start();
         [&] { QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000); }();
         return outcome;
+    }
+
+    /// Every kind of file a launch needs. All libraries are local, so that they are looked up inside of the instance.
+    static QJsonObject completeMetadata()
+    {
+        auto library = [](const QString& name) { return QJsonObject{ { "name", name }, { "MMC-hint", "local" } }; };
+        return { { "libraries", QJsonArray{ library("test:library:1"), library("test:ForgeWrapper:1") } },
+                 { "mavenFiles", QJsonArray{ library("test:forge:1:installer") } },
+                 { "+agents", QJsonArray{ library("test:agent:1") } },
+                 { "mainJar", library("test:minecraft:1") },
+                 { "assetIndex",
+                   QJsonObject{ { "id", "test" }, { "sha1", "" }, { "size", 1 }, { "totalSize", 1 }, { "url", m_assetsUrl } } } };
+    }
+    static inline const QString m_assetsUrl = "http://localhost/assets.json";
+    static inline const QStringList m_libraryFiles = { "library-1.jar", "ForgeWrapper-1.jar", "forge-1-installer.jar", "agent-1.jar",
+                                                       "minecraft-1.jar" };
+
+    static void installLibraries(MinecraftInstance* instance)
+    {
+        for (const auto& name : m_libraryFiles) {
+            writeFile(instance->getLocalLibraryPath() + '/' + name, "jar");
+        }
+    }
+
+    static void installAssets()
+    {
+        writeFile("assets/indexes/test.json",
+                  json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", "aa11" }, { "size", 3 } } },
+                                                   { "b", QJsonObject{ { "hash", "bb22" }, { "size", 3 } } } } } }));
+        writeFile("assets/objects/aa/aa11", "aaa");
+        writeFile("assets/objects/bb/bb22", "bbb");
+    }
+
+    QJsonObject servedAssetIndex()
+    {
+        QFile index("assets/indexes/test.json");
+        m_server.set("assets.json", index.open(QIODevice::ReadOnly) ? index.readAll() : QByteArray());
+        return { { "id", "test" }, { "sha1", "" }, { "size", 1 }, { "totalSize", 1 }, { "url", m_server.url("assets.json") } };
+    }
+
+    /// Creates an instance, which already exists
+    class CreationTask : public InstanceTask {
+       public:
+        explicit CreationTask(MinecraftInstance* instance) : m_instance(instance) {}
+
+       protected:
+        void executeTask() override { downloadFiles(m_instance); }
+
+       private:
+        MinecraftInstance* m_instance;
+    };
+
+    /// Answers every message box while it exists
+    class MessageBoxAnswer {
+       public:
+        explicit MessageBoxAnswer(QMessageBox::StandardButton button)
+        {
+            connect(&m_timer, &QTimer::timeout, &m_timer, [this, button] {
+                for (auto* widget : QApplication::topLevelWidgets()) {
+                    if (auto* box = qobject_cast<QMessageBox*>(widget); box && box->isVisible()) {
+                        text += box->text();
+                        details += box->detailedText();
+                        if (auto* choice = box->button(button)) {
+                            choice->click();
+                        } else {
+                            box->reject();
+                        }
+                        return;
+                    }
+                }
+            });
+            m_timer.start(20);
+        }
+
+        QString text;
+        QString details;
+
+       private:
+        QTimer m_timer;
+    };
+
+    Outcome runOfflineCheck(MinecraftInstance* instance, QStringList* log = nullptr)
+    {
+        auto launch = LaunchTask::create(instance);
+        auto step = makeShared<EnsureOfflineLibraries>(launch.get(), instance);
+        if (log != nullptr) {
+            connect(step.get(), &LaunchStep::logLine, step.get(), [log](const QString& line) { *log << line; });
+        }
+        launch->appendStep(step);
+        Outcome outcome;
+        track(step.get(), outcome);
+        launch->start();
+        [&] { QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout); }();
+        return outcome;
+    }
+
+    /// Stands in for ForgeWrapper. It "installs" once, which fails as long as there is a file called no-internet.
+    bool buildForgeWrapper(const QString& jar)
+    {
+        if (QString(JLINK_EXECUTABLE).isEmpty()) {
+            return false;
+        }
+        const QDir bin = QFileInfo(JLINK_EXECUTABLE).dir();
+        const QString root = m_runtimeSource.filePath("wrapper");
+        writeFile(root + "/Installer.java", R"(package io.github.zekerzhayard.forgewrapper.installer;
+import java.io.File;
+public class Installer {
+    public static void getData(File libraries) {}
+    public static boolean install(File libraries, File minecraft, File installer) throws Exception {
+        File done = new File(libraries, "processed");
+        if (done.exists()) return true;
+        new java.net.URL(")" + m_server.url("download").toUtf8() +
+                                                R"(").openStream().close();
+        return done.createNewFile();
+    }
+})");
+        auto run = [](const QString& program, const QStringList& arguments) {
+            QProcess process;
+            process.start(program, arguments);
+            return process.waitForFinished(60000) && process.exitCode() == 0;
+        };
+        return run(bin.filePath("javac"), { "-d", root + "/classes", root + "/Installer.java" }) &&
+               run(bin.filePath("jar"), { "cf", jar, "-C", root + "/classes", "." });
     }
 
     void serveJavaMeta(const QString& path, const QString& type = "manifest")
@@ -881,6 +1031,307 @@ class OfflineIntegrationTest : public QObject {
         QCOMPARE(outcome.reason.contains("connect to the Internet"), canDownload && download);
         QCOMPARE(outcome.reason.contains("specific Java"), installed);
         QVERIFY(log.contains(JavaUtils::missingJavaHelp(instance.get())));
+    }
+
+    void runtimeContext_defaultsToThisSystem()
+    {
+        auto instance = makeInstance("context");
+        QVERIFY(instance);
+        // Java has never been checked
+        instance->settings()->set("JavaArchitecture", "");
+        instance->settings()->set("JavaRealArchitecture", "");
+        instance->updateRuntimeContext();
+        QVERIFY(instance->settings()->get("JavaArchitecture").toString().isEmpty());
+        const auto context = instance->runtimeContext();
+        QCOMPARE(context.javaArchitecture, QSysInfo::WordSize == 64 ? "64" : "32");
+        QVERIFY(!context.getClassifier().endsWith('-'));
+
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("JavaRealArchitecture", "x86");
+        instance->settings()->set("JavaArchitecture", "32");
+        instance->updateRuntimeContext();
+        QCOMPARE(instance->runtimeContext().javaArchitecture, "32");
+        QCOMPARE(instance->runtimeContext().mappedJavaRealArchitecture(), "x86");
+    }
+
+    void offlineCheck_listsMissingLibraries()
+    {
+        auto instance = makeInstance("libraries", completeMetadata());
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        QCOMPARE(OfflineReadiness::missingLibraryFiles(instance.get()), QStringList());
+
+        for (const auto& name : m_libraryFiles) {
+            QVERIFY(QFile::remove(instance->getLocalLibraryPath() + '/' + name));
+            const auto missing = OfflineReadiness::missingLibraryFiles(instance.get());
+            QCOMPARE(missing.size(), 1);
+            QCOMPARE(QFileInfo(missing.first()).fileName(), name);
+            QStringList log;
+            QCOMPARE(runOfflineCheck(instance.get(), &log).failed, 1);
+            QVERIFY(log.join('\n').contains(name));
+            installLibraries(instance.get());
+        }
+    }
+
+    void offlineCheck_findsIncompleteAssets()
+    {
+        auto instance = makeInstance("assets", completeMetadata());
+        QVERIFY(instance);
+        installAssets();
+        QVERIFY(OfflineReadiness::checkAssets(instance.get()).isComplete());
+
+        writeFile("assets/objects/aa/aa11", "a");  // incomplete
+        QCOMPARE(OfflineReadiness::checkAssets(instance.get()).missing, QStringList{ "a" });
+        QVERIFY(QFile::remove("assets/objects/bb/bb22"));
+        QCOMPARE(OfflineReadiness::checkAssets(instance.get()).missing, (QStringList{ "a", "b" }));
+        QCOMPARE(OfflineReadiness::checkAssets(instance.get()).total, 2);
+        writeFile("assets/indexes/test.json", "{");
+        QVERIFY(!OfflineReadiness::checkAssets(instance.get()).indexUsable);
+        QVERIFY(QFile::remove("assets/indexes/test.json"));
+        QVERIFY(!OfflineReadiness::checkAssets(instance.get()).indexUsable);
+    }
+
+    void offlineCheck_asksAboutAssets_data()
+    {
+        QTest::addColumn<bool>("index");
+        QTest::addColumn<bool>("launch");
+        QTest::newRow("no index, launch") << false << true;
+        QTest::newRow("no index, cancel") << false << false;
+        QTest::newRow("no objects, launch") << true << true;
+        QTest::newRow("no objects, cancel") << true << false;
+    }
+
+    void offlineCheck_asksAboutAssets()
+    {
+        QFETCH(bool, index);
+        QFETCH(bool, launch);
+        auto instance = makeInstance("ask-assets", completeMetadata());
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        installAssets();
+        QVERIFY(QFile::remove(index ? "assets/objects/bb/bb22" : "assets/indexes/test.json"));
+        MessageBoxAnswer answer(launch ? QMessageBox::Yes : QMessageBox::No);
+        const auto outcome = runOfflineCheck(instance.get());
+        QCOMPARE(outcome.succeeded, launch ? 1 : 0);
+        QCOMPARE(outcome.failed, launch ? 0 : 1);
+        QVERIFY2(answer.text.contains(index ? "1 of 2" : "list of game assets"), qPrintable(answer.text));
+    }
+
+    void offlineCheck_acceptsFolders()
+    {
+        auto instance = makeInstance("folders", completeMetadata());
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        const QString library = instance->getLocalLibraryPath() + "/library-1.jar";
+        QVERIFY(QFile::remove(library));
+        QVERIFY(QDir().mkpath(library));
+        QCOMPARE(OfflineReadiness::missingLibraryFiles(instance.get()), QStringList());
+    }
+
+    void offlineCheck_acceptsCopiedAssets_data()
+    {
+        QTest::addColumn<QString>("type");
+        QTest::newRow("virtual") << "virtual";
+        QTest::newRow("resources") << "map_to_resources";
+    }
+
+    void offlineCheck_acceptsCopiedAssets()
+    {
+        QFETCH(QString, type);
+        auto instance = makeInstance("copied-assets", completeMetadata());
+        QVERIFY(instance);
+        writeFile("assets/indexes/test.json",
+                  json({ { type, true }, { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", "cc33" }, { "size", 3 } } } } } }));
+        QCOMPARE(OfflineReadiness::checkAssets(instance.get()).missing, QStringList{ "a" });
+        const QString copy = (type == "virtual" ? "assets/virtual/test" : instance->resourcesDir()) + "/a";
+        writeFile(copy, "ccc");
+        QVERIFY(OfflineReadiness::checkAssets(instance.get()).isComplete());
+        QVERIFY(QFile::remove(copy));
+    }
+
+    void offlineCheck_rejectsInvalidAssetIndex_data()
+    {
+        QTest::addColumn<QByteArray>("index");
+        QTest::newRow("no objects") << QByteArray("{}");
+        QTest::newRow("objects are no object") << QByteArray(R"({"objects": 1})");
+        QTest::newRow("no size") << QByteArray(R"({"objects": {"a": {"hash": "aa11"}}})");
+        QTest::newRow("no hash") << QByteArray(R"({"objects": {"a": {"size": 3}}})");
+    }
+
+    void offlineCheck_rejectsInvalidAssetIndex()
+    {
+        QFETCH(QByteArray, index);
+        auto instance = makeInstance("invalid-assets", completeMetadata());
+        QVERIFY(instance);
+        installAssets();
+        writeFile("assets/indexes/test.json", index);
+        QVERIFY(!OfflineReadiness::checkAssets(instance.get()).indexUsable);
+    }
+
+    void download_usesConfiguredJava_data()
+    {
+        QTest::addColumn<bool>("pinned");
+        QTest::newRow("selected for the instance") << false;
+        QTest::newRow("pinned") << true;
+    }
+
+    void download_usesConfiguredJava()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, pinned);
+        auto instance = makeInstance("configured-java");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        const QString java = m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable);
+        auto* settings = instance->settings();
+        settings->set("IgnoreJavaCompatibility", true);
+        if (pinned) {
+            APPLICATION->settings()->set("PinnedJavaPaths", QString(json({ { QString::number(kJavaMajor), java } })));
+        } else {
+            settings->set("OverrideJavaLocation", true);
+            settings->set("JavaPath", java);
+        }
+        auto result = std::make_shared<PreparedJava>();
+        PrepareJavaTask task(instance.get(), result);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+        APPLICATION->settings()->reset("PinnedJavaPaths");
+        QCOMPARE(outcome.succeeded, 1);
+        QCOMPARE(result->problem, QString());
+        QCOMPARE(QFileInfo(result->path), QFileInfo(java));
+        // the libraries are selected with this
+        QVERIFY(!settings->get("JavaRealArchitecture").toString().isEmpty());
+        QCOMPARE(instance->runtimeContext().javaRealArchitecture, settings->get("JavaRealArchitecture").toString());
+        QVERIFY(!QFile::exists(installedJava()));
+        QVERIFY(!instance->isRunning());
+        QVERIFY(!instance->hasCrashed());
+    }
+
+    void download_withoutJava_data()
+    {
+        QTest::addColumn<bool>("download");
+        QTest::newRow("download enabled") << true;
+        QTest::newRow("download disabled") << false;
+    }
+
+    void download_withoutJava()
+    {
+        QFETCH(bool, download);
+        auto metadata = completeMetadata();
+        installAssets();
+        metadata["assetIndex"] = servedAssetIndex();
+        auto instance = makeInstance("download-without-java", metadata);
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        APPLICATION->settings()->set("AutomaticJavaDownload", download);
+        QVERIFY(QFile::remove("assets/indexes/test.json"));
+        SequentialTask tasks;
+        for (const auto& task : instance->createDownloadTasks()) {
+            tasks.addTask(task);
+        }
+        Outcome outcome;
+        track(&tasks, outcome);
+        RetryDecliner decliner;
+        tasks.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+        // everything else is still downloaded
+        QVERIFY(QFile::exists("assets/indexes/test.json"));
+        QCOMPARE(outcome.failed, download && BuildConfig.JAVA_DOWNLOADER_ENABLED ? 1 : 0);
+        QVERIFY(!instance->isRunning());
+        QVERIFY(!instance->hasCrashed());
+    }
+
+    void download_skip()
+    {
+        auto metadata = completeMetadata();
+        installAssets();
+        metadata["assetIndex"] = servedAssetIndex();
+        auto instance = makeInstance("skip", metadata);
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        APPLICATION->settings()->set("AutomaticJavaDownload", false);
+        QVERIFY(QFile::remove("assets/indexes/test.json"));
+        m_server.set("assets.json", { .hang = true });
+        MessageBoxAnswer answer(QMessageBox::Ok);
+        CreationTask task(instance.get());
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server.requests.contains("/assets.json"), 60000);
+        QVERIFY(task.abort());
+        QTRY_COMPARE(outcome.finished, 1);
+        QCOMPARE(outcome.succeeded, 1);
+        QTest::qWait(100);
+        QCOMPARE(answer.text, QString());
+    }
+
+    void forgeProcessors_runInAdvance_data()
+    {
+        QTest::addColumn<bool>("prepared");
+        QTest::addColumn<bool>("launch");
+        QTest::newRow("prepared") << true << true;
+        QTest::newRow("not prepared, cancel") << false << false;
+        QTest::newRow("not prepared, launch anyway") << false << true;
+    }
+
+    void forgeProcessors_runInAdvance()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, prepared);
+        QFETCH(bool, launch);
+        auto metadata = completeMetadata();
+        installAssets();
+        metadata["assetIndex"] = servedAssetIndex();
+        metadata["mainClass"] = "io.github.zekerzhayard.forgewrapper.installer.Main";
+        auto instance = makeInstance("forge", metadata);
+        QVERIFY(instance);
+        installLibraries(instance.get());
+        QVERIFY(buildForgeWrapper(instance->getLocalLibraryPath() + "/ForgeWrapper-1.jar"));
+        QVERIFY(QDir().mkpath("libraries"));
+        QFile::remove("libraries/processed");
+        m_server.set("download", "ok");
+
+        if (prepared) {
+            // the version of the test runtime is not the one it claims to be
+            instance->settings()->set("IgnoreJavaCompatibility", true);
+            if (BuildConfig.JAVA_DOWNLOADER_ENABLED) {
+                // also downloads Java
+                serveJavaMeta("manifest.json");
+                serveRuntime();
+            } else {
+                instance->settings()->set("OverrideJavaLocation", true);
+                instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
+            }
+            SequentialTask preparation;
+            for (const auto& task : instance->createDownloadTasks()) {
+                preparation.addTask(task);
+            }
+            Outcome outcome;
+            track(&preparation, outcome);
+            preparation.start();
+            QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+            QVERIFY2(outcome.succeeded == 1, qPrintable(outcome.reason));
+            QCOMPARE(works(installedJava()), BuildConfig.JAVA_DOWNLOADER_ENABLED);
+            QVERIFY(QFile::exists("libraries/processed"));
+            QVERIFY(!instance->isRunning());
+        }
+
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
+        const auto requests = m_server.requests.count("/download");
+        MessageBoxAnswer answer(launch ? QMessageBox::Yes : QMessageBox::No);
+        QStringList log;
+        const auto outcome = runOfflineCheck(instance.get(), &log);
+        QCOMPARE(outcome.succeeded, launch ? 1 : 0);
+        QCOMPARE(answer.text.contains("Forge"), !prepared);
+        QCOMPARE(answer.details.contains("Not downloading"), !prepared);
+        QCOMPARE(log.join('\n').contains("Not downloading"), !prepared);
+        // the server can be reached, but must not be asked
+        QCOMPARE(m_server.requests.count("/download"), requests);
+        QCOMPARE(QFile::exists("libraries/processed"), prepared);
     }
 
     void technicZip_finishes_data()
