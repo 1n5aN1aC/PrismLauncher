@@ -41,6 +41,19 @@
 #include <QStandardPaths>
 #include "java/JavaUtils.h"
 
+QString CheckJava::signature(const QString& javaPathSetting)
+{
+    const QString javaPath = FS::ResolveExecutable(javaPathSetting);
+    const QString realJavaPath = QStandardPaths::findExecutable(javaPath);
+    if (realJavaPath.isEmpty()) {
+        return {};
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    hash.addData(QByteArray::number(QFileInfo(realJavaPath).lastModified().toMSecsSinceEpoch()));
+    hash.addData(javaPath.toUtf8());
+    return hash.result().toHex();
+}
+
 void CheckJava::executeTask()
 {
     auto instance = m_parent->instance();
@@ -77,18 +90,13 @@ void CheckJava::executeTask()
         return;
     }
 
-    QFileInfo javaInfo(realJavaPath);
-    qint64 javaUnixTime = javaInfo.lastModified().toMSecsSinceEpoch();
     auto storedSignature = settings->get("JavaSignature").toString();
     auto storedArchitecture = settings->get("JavaArchitecture").toString();
     auto storedRealArchitecture = settings->get("JavaRealArchitecture").toString();
     auto storedVersion = settings->get("JavaVersion").toString();
     auto storedVendor = settings->get("JavaVendor").toString();
 
-    QCryptographicHash hash(QCryptographicHash::Sha1);
-    hash.addData(QByteArray::number(javaUnixTime));
-    hash.addData(m_javaPath.toUtf8());
-    m_javaSignature = hash.result().toHex();
+    m_javaSignature = signature(javaPathSetting);
 
     // if timestamps are not the same, or something is missing, check!
     if (m_javaSignature != storedSignature || storedVersion.size() == 0 || storedArchitecture.size() == 0 ||

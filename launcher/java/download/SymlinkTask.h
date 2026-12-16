@@ -33,4 +33,7 @@ class SymlinkTask : public Task {
     QString m_path;
     Task::Ptr m_task;
 };
+
+/// Finds a file by its relative path in either the root itself, or one of the folders directly inside of it
+QString findBinPath(QString root, QString pattern);
 }  // namespace Java

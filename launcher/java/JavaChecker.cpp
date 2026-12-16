@@ -188,8 +188,9 @@ void JavaChecker::error(QProcess::ProcessError err)
         result.errorLog = m_process->errorString();
         result.validity = Result::Validity::Errored;
         emit checkFinished(result);
+        emitSucceeded();
     }
-    emitSucceeded();
+    // finished() takes care of everything else
 }
 
 void JavaChecker::timeout()

@@ -30,8 +30,7 @@
 #include "BaseVersionList.h"
 #include "FileSystem.h"
 #include "Filter.h"
-#include "java/download/ArchiveDownloadTask.h"
-#include "java/download/ManifestDownloadTask.h"
+#include "java/download/InstallRuntimeTask.h"
 #include "meta/Index.h"
 #include "meta/VersionList.h"
 #include "minecraft/MinecraftInstance.h"
@@ -41,11 +40,6 @@
 #include "ui/java/VersionList.h"
 #include "ui/widgets/PageContainer.h"
 #include "ui/widgets/VersionSelectWidget.h"
-
-#if defined(Q_OS_MACOS)
-#include "java/download/SymlinkTask.h"
-#include "tasks/SequentialTask.h"
-#endif
 
 namespace {
 class InstallJavaPage : public QWidget, public BasePage {
@@ -330,34 +324,12 @@ void InstallDialog::done(int result)
         if (page->selectedVersion()) {
             auto meta = std::dynamic_pointer_cast<Java::Metadata>(page->selectedVersion());
             if (meta) {
-                Task::Ptr task;
-                auto finalPath = FS::PathCombine(APPLICATION->javaPath(), meta->m_name);
-                auto deletePath = [finalPath] { FS::deletePath(finalPath); };
-                switch (meta->downloadType) {
-                    case Java::DownloadType::Manifest:
-                        task = makeShared<ManifestDownloadTask>(meta->url, finalPath, meta->checksumType, meta->checksumHash);
-                        break;
-                    case Java::DownloadType::Archive:
-                        task = makeShared<ArchiveDownloadTask>(meta->url, finalPath, meta->checksumType, meta->checksumHash);
-                        break;
-                    case Java::DownloadType::Unknown:
-                        QString error = QString(tr("Could not determine Java download type!"));
-                        CustomMessageBox::selectable(this, tr("Error"), error, QMessageBox::Warning)->show();
-                        deletePath();
-                        return;
-                }
-#if defined(Q_OS_MACOS)
-                auto seq = makeShared<SequentialTask>(tr("Install Java"));
-                seq->addTask(task);
-                seq->addTask(makeShared<Java::SymlinkTask>(finalPath));
-                task = seq;
-#endif
-                connect(task.get(), &Task::failed, this, [this, &deletePath](const QString& reason) {
-                    QString error = QString("Java download failed: %1").arg(reason);
-                    CustomMessageBox::selectable(this, tr("Error"), error, QMessageBox::Warning)->show();
-                    deletePath();
+                auto task = makeShared<InstallRuntimeTask>(meta, FS::PathCombine(APPLICATION->javaPath(), meta->m_name));
+                task->keepRuntimeInUse();
+                connect(task.get(), &Task::failed, this, [this](const QString& reason) {
+                    CustomMessageBox::selectable(this, tr("Error"), tr("Java download failed: %1").arg(reason), QMessageBox::Warning)
+                        ->show();
                 });
-                connect(task.get(), &Task::aborted, this, deletePath);
                 ProgressDialog pg(this);
                 pg.showSkipButton();
                 pg.execWithTask(task.get());

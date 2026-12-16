@@ -21,6 +21,7 @@
 #include <QString>
 #include <memory>
 
+#include "java/JavaMetadata.h"
 #include "meta/Version.h"
 #include "tasks/Task.h"
 
@@ -42,9 +43,12 @@ class EnsureJavaRuntimeTask : public Task {
 
    private:
     void tryNextMajorJava();
+    void findOrDownloadJava();
     void downloadJava(Meta::Version::Ptr version);
+    void installJava(const Java::MetadataPtr& runtime, const QString& finalPath, const QString& finalJavaExe);
     void wireSubTask(Task* task);
     bool handleAborted();
+    bool isDamaged(const QString& javaExe) const;
     void finishWithJava(const QString& javaExe);
 
     MinecraftInstance* m_inst = nullptr;
@@ -55,6 +59,7 @@ class EnsureJavaRuntimeTask : public Task {
     qsizetype m_majorIndex = 0;
     Task::Ptr m_currentTask;
     QString m_lastError;
+    QString m_damagedJava;
     bool m_downloaded = false;
     bool m_aborted = false;
 };

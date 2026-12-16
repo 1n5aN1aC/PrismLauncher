@@ -27,6 +27,10 @@ class CheckJava : public LaunchStep {
 
     virtual void executeTask();
     virtual bool canAbort() const { return false; }
+
+    /// Stored as the JavaSignature of an instance once its Java has been checked successfully. Empty if the path is not usable.
+    static QString signature(const QString& javaPathSetting);
+
    private slots:
     void checkJavaFinished(const JavaChecker::Result& result);
 

@@ -66,8 +66,15 @@ endforeach()
 # Tests that need a fully initialized Application. They run in their own process, offscreen, with a temporary data directory.
 add_executable(LauncherIntegrationTests integration/OfflineIntegration_test.cpp integration/TestServer.h)
 target_link_libraries(LauncherIntegrationTests PRIVATE Launcher_logic Qt${QT_VERSION_MAJOR}::Test)
+add_dependencies(LauncherIntegrationTests JavaCheck)
 ecm_mark_as_test(LauncherIntegrationTests)
-target_compile_definitions(LauncherIntegrationTests PRIVATE QT_FORCE_ASSERTS)
+# a small runtime is created with jlink to test the installation of Java, these tests are skipped without it
+get_filename_component(JAVA_BIN_DIR "${Java_JAVAC_EXECUTABLE}" DIRECTORY)
+find_program(JLINK_EXECUTABLE jlink HINTS "${JAVA_BIN_DIR}")
+if(NOT JLINK_EXECUTABLE)
+    set(JLINK_EXECUTABLE "")
+endif()
+target_compile_definitions(LauncherIntegrationTests PRIVATE QT_FORCE_ASSERTS JLINK_EXECUTABLE="${JLINK_EXECUTABLE}")
 add_test(NAME OfflineIntegration COMMAND LauncherIntegrationTests)
 set_tests_properties(OfflineIntegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 

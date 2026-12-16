@@ -46,6 +46,7 @@
 #include "DataMigrationTask.h"
 #include "Json.h"
 #include "java/JavaInstallList.h"
+#include "java/download/InstallRuntimeTask.h"
 #include "net/PasteUpload.h"
 #include "tasks/Task.h"
 #include "tools/GenericProfiler.h"
@@ -1364,6 +1365,8 @@ bool Application::event(QEvent* event)
 void Application::performMainStartupAction()
 {
     m_status = Application::Initialized;
+    // before launching anything
+    Java::cleanUpInterruptedInstalls(javaPath());
     if (!m_instanceIdToLaunch.isEmpty()) {
         auto* inst = instances()->getInstanceById(m_instanceIdToLaunch);
         if (inst) {

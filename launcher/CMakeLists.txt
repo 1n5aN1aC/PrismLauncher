@@ -422,6 +422,8 @@ set(JAVA_SOURCES
     java/JavaMetadata.cpp
     java/download/ArchiveDownloadTask.cpp
     java/download/ArchiveDownloadTask.h
+    java/download/InstallRuntimeTask.cpp
+    java/download/InstallRuntimeTask.h
     java/download/ManifestDownloadTask.cpp
     java/download/ManifestDownloadTask.h
     java/download/SymlinkTask.cpp

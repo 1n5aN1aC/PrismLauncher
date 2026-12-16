@@ -37,6 +37,8 @@
 
 #include <launch/LaunchStep.h>
 #include <launch/LaunchTask.h>
+#include <QFileInfo>
+#include <functional>
 #include "meta/Version.h"
 #include "minecraft/MinecraftInstance.h"
 #include "net/Mode.h"
@@ -54,7 +56,11 @@ class AutoInstallJava : public LaunchStep {
     bool abort() override;
 
    protected:
+    void selectJava();
+    void loadJavaMetadata();
+    void checkInstalledRuntime(const QString& javaPath, const std::function<void(bool works)>& callback);
     void setJavaPath(QString path);
+    void useDefaultJava();
     void setJavaPathFromPartial();
     void useLocalJava();
     void downloadJava(Meta::Version::Ptr version, QString javaName);
@@ -68,4 +74,6 @@ class AutoInstallJava : public LaunchStep {
     const QString m_supported_arch;
     Net::Mode m_mode = Net::Mode::Online;
     bool m_shouldCheckForUpdate = false;
+    bool m_hasWorkingRuntime = false;
+    QList<QFileInfo> m_damagedJavas;
 };

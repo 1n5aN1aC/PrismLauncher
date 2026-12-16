@@ -48,16 +48,12 @@
 #include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
 #include "java/JavaVersion.h"
-#include "java/download/ArchiveDownloadTask.h"
-#include "java/download/ManifestDownloadTask.h"
+#include "java/download/InstallRuntimeTask.h"
+#include "launch/steps/CheckJava.h"
 #include "meta/Index.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "net/Mode.h"
-#if defined(Q_OS_MACOS)
-#include "java/download/SymlinkTask.h"
-#include "tasks/SequentialTask.h"
-#endif
 AutoInstallJava::AutoInstallJava(LaunchTask* parent, Net::Mode mode)
     : LaunchStep(parent), m_instance(m_parent->instance()), m_supported_arch(SysInfo::getSupportedJavaArchitecture()), m_mode(mode) {};
 
@@ -73,10 +69,50 @@ void AutoInstallJava::executeTask()
                             autoDownload &&                                                  // We are allowed to download Java
                             settings->get("AutomaticJava").toBool();  // This launch step has (probably) ran before and installed Java
     m_shouldCheckForUpdate = autoUpdate;
-    if (!autoSwitch || (alreadyHasJava && !autoUpdate)) {
+    if (!autoSwitch) {
         emitSucceeded();
         return;
     }
+    if (alreadyHasJava && !autoUpdate) {
+        const auto javaPath = settings->get("JavaPath").toString();
+        // A runtime installed by us may have been left incomplete, or got damaged since. In that case pick another one, or reinstall it.
+        const bool managed = settings->get("AutomaticJava").toBool() &&
+                             QFileInfo(javaPath).absoluteFilePath().startsWith(QDir(APPLICATION->javaPath()).absolutePath() + '/');
+        const auto signature = CheckJava::signature(javaPath);
+        const bool verified = !signature.isEmpty() && signature == settings->get("JavaSignature").toString();
+        if (!managed || (verified && Java::looksComplete(javaPath))) {
+            emitSucceeded();
+            return;
+        }
+        checkInstalledRuntime(javaPath, [this](bool works) {
+            if (works) {
+                emitSucceeded();
+            } else {
+                selectJava();
+            }
+        });
+        return;
+    }
+    selectJava();
+}
+
+void AutoInstallJava::checkInstalledRuntime(const QString& javaPath, const std::function<void(bool)>& callback)
+{
+    Java::checkRuntime(javaPath, this, [this, javaPath, callback](bool works) {
+        if (!isRunning()) {
+            return;
+        }
+        if (!works) {
+            emit logLine(tr("The automatically installed Java at %1 is damaged.").arg(javaPath), MessageLevel::Warning);
+            m_damagedJavas.append(QFileInfo(javaPath));
+        }
+        callback(works);
+    });
+}
+
+void AutoInstallJava::selectJava()
+{
+    const auto autoDownload = m_mode == Net::Mode::Online && APPLICATION->settings()->get("AutomaticJavaDownload").toBool();
     auto* packProfile = m_instance->getPackProfile();
     auto compatibleJavaMajors = packProfile->getProfile()->getCompatibleJavaMajors();
     auto pinnedJavas = Json::toMap(APPLICATION->settings()->get("PinnedJavaPaths").toString());
@@ -93,6 +129,9 @@ void AutoInstallJava::executeTask()
             emit logLine(tr("The Java %1 path pinned in the settings does not exist: %2").arg(major).arg(pinned), MessageLevel::Warning);
             continue;
         }
+        if (m_damagedJavas.contains(QFileInfo(resolved))) {
+            continue;
+        }
         setJavaPath(resolved);
         return;
     }
@@ -104,7 +143,7 @@ void AutoInstallJava::executeTask()
         emit logLine(tr("Your system (%1-%2) is not compatible with automatic Java installation. Using the default Java path.")
                          .arg(SysInfo::currentSystem(), SysInfo::useQTForArch()),
                      MessageLevel::Warning);
-        emitSucceeded();
+        useDefaultJava();
         return;
     }
     auto wantedJavaName = packProfile->getProfile()->getCompatibleJavaName();
@@ -113,26 +152,37 @@ void AutoInstallJava::executeTask()
                         "Java should be used. "
                         "Using the default Java path."),
                      MessageLevel::Warning);
-        emitSucceeded();
+        useDefaultJava();
         return;
     }
     QDir javaDir(APPLICATION->javaPath());
     auto relativeBinary = FS::PathCombine(wantedJavaName, "bin", JavaUtils::javaExecutable);
     auto wantedJavaPath = javaDir.absoluteFilePath(relativeBinary);
-    if (QFileInfo::exists(wantedJavaPath)) {
-        if (!autoUpdate) {
+    if (!QFileInfo::exists(wantedJavaPath)) {
+        loadJavaMetadata();
+        return;
+    }
+    checkInstalledRuntime(wantedJavaPath, [this](bool works) {
+        m_hasWorkingRuntime = works;
+        if (works && !m_shouldCheckForUpdate) {
             setJavaPathFromPartial();
             return;
         }
+        if (works) {
+            emit logLine(tr("Automatic Java updates are enabled"), MessageLevel::Launcher);
+        }
+        loadJavaMetadata();
+    });
+}
 
-        emit logLine(tr("Automatic Java updates are enabled"), MessageLevel::Launcher);
-    }
+void AutoInstallJava::loadJavaMetadata()
+{
     auto versionList = APPLICATION->metadataIndex()->get("net.minecraft.java");
     m_current_task = versionList->getLoadTask();
     connect(m_current_task.get(), &Task::succeeded, this, &AutoInstallJava::tryNextMajorJava);
-    connect(m_current_task.get(), &Task::failed, this, [this, wantedJavaPath](const QString& reason) {
+    connect(m_current_task.get(), &Task::failed, this, [this](const QString& reason) {
         // Don't always hard-error when we're checking for an update or offline, since we can proceed with local Java
-        if (m_shouldCheckForUpdate && QFileInfo::exists(wantedJavaPath)) {
+        if (m_hasWorkingRuntime) {
             emit logLine(tr("Unable to check for Java updates: %1").arg(reason), MessageLevel::Warning);
             setJavaPathFromPartial();
         } else {
@@ -158,7 +208,8 @@ void AutoInstallJava::useLocalJava()
     connect(m_current_task.get(), &Task::finished, this, [this, javas, packProfile] {
         for (auto i = 0; i < javas->count(); i++) {
             auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
-            if (java && packProfile->getProfile()->getCompatibleJavaMajors().contains(java->id.major())) {
+            if (java && packProfile->getProfile()->getCompatibleJavaMajors().contains(java->id.major()) &&
+                !m_damagedJavas.contains(QFileInfo(java->path)) && Java::hasVirtualMachine(java->path)) {
                 if (!java->is_64bit) {
                     emit logLine(tr("The automatic Java mechanism detected a 32-bit installation of Java."), MessageLevel::Launcher);
                 }
@@ -167,13 +218,22 @@ void AutoInstallJava::useLocalJava()
             }
         }
         emit logLine(tr("No compatible Java version was found. Using the default one."), MessageLevel::Warning);
-        emitSucceeded();
+        useDefaultJava();
     });
     connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
     connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
     connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);
     connect(m_current_task.get(), &Task::details, this, &AutoInstallJava::setDetails);
     emit progressReportingRequest();
+}
+
+void AutoInstallJava::useDefaultJava()
+{
+    auto* settings = m_instance->settings();
+    if (settings->get("AutomaticJava").toBool() && m_damagedJavas.contains(QFileInfo(settings->get("JavaPath").toString()))) {
+        settings->set("OverrideJavaLocation", false);
+    }
+    emitSucceeded();
 }
 
 void AutoInstallJava::setJavaPath(QString path)
@@ -191,7 +251,7 @@ void AutoInstallJava::setJavaPathFromPartial()
     auto* packProfile = m_instance->getPackProfile();
     auto javaName = packProfile->getProfile()->getCompatibleJavaName();
     QDir javaDir(APPLICATION->javaPath());
-    // just checking if the executable is there should suffice
+    // just checking if the executable is there should suffice, it has been verified before getting here
     // but if needed this can be achieved through refreshing the javalist
     // and retrieving the path that contains the java name
     auto relativeBinary = FS::PathCombine(javaName, "bin", JavaUtils::javaExecutable);
@@ -201,7 +261,7 @@ void AutoInstallJava::setJavaPathFromPartial()
     } else {
         emit logLine(tr("No compatible Java version was found (the binary file does not exist). Using the default one."),
                      MessageLevel::Warning);
-        emitSucceeded();
+        useDefaultJava();
     }
 }
 
@@ -212,9 +272,8 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
         if (java->runtimeOS == m_supported_arch && java->name() == javaName) {
             QDir javaDir(APPLICATION->javaPath());
             auto finalPath = javaDir.absoluteFilePath(java->m_name);
-            auto deletePath = [finalPath] { FS::deletePath(finalPath); };
 
-            if (m_shouldCheckForUpdate && QFileInfo::exists(finalPath)) {
+            if (m_hasWorkingRuntime) {
                 const auto hashes = Json::toMap(APPLICATION->settings()->get("AutomaticJavaHashes").toString());
                 const auto hash = hashes.value(java->m_name).toString();
                 // No update available
@@ -231,50 +290,26 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
                 }
             }
 
-            const bool existedBefore = QFileInfo::exists(FS::PathCombine(finalPath, "bin", JavaUtils::javaExecutable));
-
-            switch (java->downloadType) {
-                case Java::DownloadType::Manifest:
-                    m_current_task = makeShared<Java::ManifestDownloadTask>(java->url, finalPath, java->checksumType, java->checksumHash);
-                    break;
-                case Java::DownloadType::Archive:
-                    m_current_task = makeShared<Java::ArchiveDownloadTask>(java->url, finalPath, java->checksumType, java->checksumHash);
-                    break;
-                case Java::DownloadType::Unknown:
-                    emit logLine(tr("Could not determine Java download type!"), MessageLevel::Warning);
-                    if (!existedBefore) {
-                        deletePath();
-                    }
-                    tryNextMajorJava();
-                    return;
+            auto install = makeShared<Java::InstallRuntimeTask>(java, finalPath);
+            if (m_hasWorkingRuntime) {
+                install->keepRuntimeInUse(m_instance);
             }
-#if defined(Q_OS_MACOS)
-            auto seq = makeShared<SequentialTask>(tr("Install Java"));
-            seq->addTask(m_current_task);
-            seq->addTask(makeShared<Java::SymlinkTask>(finalPath));
-            m_current_task = seq;
-#endif
-            connect(m_current_task.get(), &Task::failed, this, [this, deletePath, existedBefore](const QString& reason) {
-                emit logLine(tr("Failed to download Java: %1").arg(reason), MessageLevel::Warning);
-                if (!existedBefore) {
-                    deletePath();
+            m_current_task = install;
+            connect(m_current_task.get(), &Task::failed, this, [this](const QString& reason) {
+                emit logLine(tr("Failed to install Java: %1").arg(reason), MessageLevel::Warning);
+                if (m_hasWorkingRuntime) {
+                    // a failed update leaves the installed runtime alone
+                    setJavaPathFromPartial();
+                } else {
+                    tryNextMajorJava();
                 }
             });
-            connect(m_current_task.get(), &Task::aborted, this, [this, deletePath, existedBefore] {
-                if (!existedBefore) {
-                    deletePath();
-                }
+            connect(m_current_task.get(), &Task::aborted, this, [this] {
                 if (isRunning()) {
                     emitAborted();
                 }
             });
-            connect(m_current_task.get(), &Task::succeeded, this, [this, name = java->m_name, hash = java->checksumHash] {
-                auto hashes = Json::toMap(APPLICATION->settings()->get("AutomaticJavaHashes").toString());
-                hashes[name] = hash;
-                APPLICATION->settings()->set("AutomaticJavaHashes", Json::fromMap(hashes));
-                setJavaPathFromPartial();
-            });
-            connect(m_current_task.get(), &Task::failed, this, &AutoInstallJava::tryNextMajorJava);
+            connect(m_current_task.get(), &Task::succeeded, this, &AutoInstallJava::setJavaPathFromPartial);
             connect(m_current_task.get(), &Task::progress, this, &AutoInstallJava::setProgress);
             connect(m_current_task.get(), &Task::stepProgress, this, &AutoInstallJava::propagateStepProgress);
             connect(m_current_task.get(), &Task::status, this, &AutoInstallJava::setStatus);

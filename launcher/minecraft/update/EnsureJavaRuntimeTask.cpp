@@ -27,18 +27,13 @@
 #include "java/JavaInstall.h"
 #include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
-#include "java/download/ArchiveDownloadTask.h"
-#include "java/download/ManifestDownloadTask.h"
+#include "java/download/InstallRuntimeTask.h"
 #include "meta/Index.h"
 #include "meta/VersionList.h"
 #include "minecraft/LaunchProfile.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "net/Mode.h"
-#if defined(Q_OS_MACOS)
-#include "java/download/SymlinkTask.h"
-#include "tasks/SequentialTask.h"
-#endif
 
 EnsureJavaRuntimeTask::EnsureJavaRuntimeTask(MinecraftInstance* inst, std::shared_ptr<QString> resolvedJavaOut)
     : m_inst(inst), m_resolvedJavaOut(std::move(resolvedJavaOut)), m_supportedArch(SysInfo::getSupportedJavaArchitecture())
@@ -65,17 +60,35 @@ void EnsureJavaRuntimeTask::executeTask()
         QDir javaDir(APPLICATION->javaPath());
         const QString wantedJavaExe = javaDir.absoluteFilePath(FS::PathCombine(m_wantedJavaName, "bin", JavaUtils::javaExecutable));
         if (QFileInfo::exists(wantedJavaExe)) {
-            finishWithJava(wantedJavaExe);
+            // older versions could leave a partial runtime behind, which is of no use
+            Java::checkRuntime(wantedJavaExe, this, [this, wantedJavaExe](bool works) {
+                if (!isRunning() || handleAborted()) {
+                    return;
+                }
+                if (works) {
+                    finishWithJava(wantedJavaExe);
+                } else {
+                    qWarning() << "The installed Java runtime is damaged:" << wantedJavaExe;
+                    m_damagedJava = wantedJavaExe;
+                    findOrDownloadJava();
+                }
+            });
             return;
         }
     }
 
+    findOrDownloadJava();
+}
+
+void EnsureJavaRuntimeTask::findOrDownloadJava()
+{
     // 2. Check if any compatible Java is already detected in javalist()
     if (!m_compatibleMajors.isEmpty()) {
         if (auto* javas = APPLICATION->javalist()) {
             for (int i = 0; i < javas->count(); ++i) {
                 auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
-                if (java && QFileInfo::exists(java->path) && m_compatibleMajors.contains(java->id.major())) {
+                if (java && QFileInfo::exists(java->path) && !isDamaged(java->path) && Java::hasVirtualMachine(java->path) &&
+                    m_compatibleMajors.contains(java->id.major())) {
                     finishWithJava(java->path);
                     return;
                 }
@@ -130,6 +143,11 @@ bool EnsureJavaRuntimeTask::handleAborted()
         emitAborted();
     }
     return true;
+}
+
+bool EnsureJavaRuntimeTask::isDamaged(const QString& javaExe) const
+{
+    return !m_damagedJava.isEmpty() && QFileInfo(javaExe) == QFileInfo(m_damagedJava);
 }
 
 void EnsureJavaRuntimeTask::finishWithJava(const QString& javaExe)
@@ -224,65 +242,43 @@ void EnsureJavaRuntimeTask::downloadJava(Meta::Version::Ptr version)
     const QString finalPath = javaDir.absoluteFilePath(chosen->m_name);
     const QString finalJavaExe = FS::PathCombine(finalPath, "bin", JavaUtils::javaExecutable);
 
-    if (QFileInfo::exists(finalJavaExe)) {
-        finishWithJava(finalJavaExe);
+    if (QFileInfo::exists(finalJavaExe) && !isDamaged(finalJavaExe)) {
+        Java::checkRuntime(finalJavaExe, this, [this, chosen, finalPath, finalJavaExe](bool works) {
+            if (!isRunning() || handleAborted()) {
+                return;
+            }
+            if (works) {
+                finishWithJava(finalJavaExe);
+            } else {
+                installJava(chosen, finalPath, finalJavaExe);
+            }
+        });
         return;
     }
+    installJava(chosen, finalPath, finalJavaExe);
+}
 
-    switch (chosen->downloadType) {
-        case Java::DownloadType::Manifest: {
-            auto manifestTask = makeShared<Java::ManifestDownloadTask>(chosen->url, finalPath, chosen->checksumType, chosen->checksumHash);
-            manifestTask->setAskRetry(false);
-            m_currentTask = manifestTask;
-            break;
-        }
-        case Java::DownloadType::Archive: {
-            auto archiveTask = makeShared<Java::ArchiveDownloadTask>(chosen->url, finalPath, chosen->checksumType, chosen->checksumHash);
-            archiveTask->setAskRetry(false);
-            m_currentTask = archiveTask;
-            break;
-        }
-        case Java::DownloadType::Unknown:
-            tryNextMajorJava();
-            return;
-    }
+void EnsureJavaRuntimeTask::installJava(const Java::MetadataPtr& runtime, const QString& finalPath, const QString& finalJavaExe)
+{
+    auto install = makeShared<Java::InstallRuntimeTask>(runtime, finalPath);
+    install->setAskRetry(false);
+    m_currentTask = install;
 
-#if defined(Q_OS_MACOS)
-    auto seq = makeShared<SequentialTask>(tr("Install Java"));
-    seq->addTask(m_currentTask);
-    seq->addTask(makeShared<Java::SymlinkTask>(finalPath));
-    m_currentTask = seq;
-#endif
+    setStatus(tr("Downloading Java %1 (%2)...").arg(runtime->version.toString(), runtime->m_name));
 
-    setStatus(tr("Downloading Java %1 (%2)...").arg(chosen->version.toString(), chosen->m_name));
-
-    const QString runtimeName = chosen->m_name;
-    const QString checksumHash = chosen->checksumHash;
-
-    connect(m_currentTask.get(), &Task::failed, this, [this, finalPath](const QString& reason) {
-        FS::deletePath(finalPath);
+    connect(m_currentTask.get(), &Task::failed, this, [this](const QString& reason) {
         if (handleAborted()) {
             return;
         }
         m_lastError = reason;
         tryNextMajorJava();
     });
-    connect(m_currentTask.get(), &Task::aborted, this, [this, finalPath] {
-        FS::deletePath(finalPath);
+    connect(m_currentTask.get(), &Task::aborted, this, [this] {
         if (isRunning()) {
             emitAborted();
         }
     });
-    connect(m_currentTask.get(), &Task::succeeded, this, [this, runtimeName, checksumHash, finalPath, finalJavaExe] {
-        if (!QFileInfo::exists(finalJavaExe)) {
-            FS::deletePath(finalPath);
-            m_lastError = tr("Downloaded Java runtime is missing expected executable: %1").arg(finalJavaExe);
-            tryNextMajorJava();
-            return;
-        }
-        auto hashes = Json::toMap(APPLICATION->settings()->get("AutomaticJavaHashes").toString());
-        hashes[runtimeName] = checksumHash;
-        APPLICATION->settings()->set("AutomaticJavaHashes", Json::fromMap(hashes));
+    connect(m_currentTask.get(), &Task::succeeded, this, [this, finalJavaExe] {
         m_downloaded = true;
         finishWithJava(finalJavaExe);
     });
@@ -293,9 +289,13 @@ void EnsureJavaRuntimeTask::downloadJava(Meta::Version::Ptr version)
 bool EnsureJavaRuntimeTask::abort()
 {
     m_aborted = true;
-    if (m_currentTask && m_currentTask->canAbort()) {
+    if (m_currentTask && m_currentTask->isRunning() && m_currentTask->canAbort()) {
         m_currentTask->abort();
         return true;
     }
-    return Task::abort();
+    // nothing but a check of an installed runtime can be in progress, its result will be ignored
+    if (isRunning()) {
+        emitAborted();
+    }
+    return true;
 }

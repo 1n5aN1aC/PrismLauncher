@@ -1,24 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Runs tasks that need a real Application (settings, network, dialogs) against a local HTTP server, without showing any windows.
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 
 #include "Application.h"
 #include "BuildConfig.h"
+#include "InstanceList.h"
 #include "SysInfo.h"
 #include "TestServer.h"
+#include "java/JavaUtils.h"
+#include "java/download/InstallRuntimeTask.h"
 #include "launch/LaunchTask.h"
+#include "launch/steps/CheckJava.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "minecraft/launch/AutoInstallJava.h"
+#include "minecraft/update/EnsureJavaRuntimeTask.h"
 #include "modplatform/technic/SingleZipPackInstallTask.h"
 #include "net/NetJob.h"
 #include "net/Request.h"
@@ -67,6 +75,7 @@ NetworkJobFailedDialog* findRetryDialog()
 
 constexpr int kTimeout = 30000;
 const QString kJavaName = "test-runtime";
+constexpr int kJavaMajor = 99;  // so that no Java installed on this machine is ever compatible
 }  // namespace
 
 class OfflineIntegrationTest : public QObject {
@@ -85,7 +94,7 @@ class OfflineIntegrationTest : public QObject {
                                                                { "uid", "net.minecraft" },
                                                                { "name", "Minecraft" },
                                                                { "version", "1.0-test" },
-                                                               { "compatibleJavaMajors", QJsonArray{ 17 } },
+                                                               { "compatibleJavaMajors", QJsonArray{ kJavaMajor } },
                                                                { "compatibleJavaName", kJavaName } }));
         auto instance =
             std::make_unique<MinecraftInstance>(APPLICATION->settings(), std::make_unique<INISettingsObject>(root + "/instance.cfg"), root);
@@ -94,6 +103,103 @@ class OfflineIntegrationTest : public QObject {
             return nullptr;
         }
         return instance;
+    }
+
+    QTemporaryDir m_runtimeSource;
+
+    QString installedPath() const { return QDir(APPLICATION->javaPath()).absoluteFilePath(kJavaName); }
+    QString installedJava() const { return installedPath() + "/bin/" + JavaUtils::javaExecutable; }
+
+    bool hasJlink() const { return !m_runtimeSource.path().isEmpty() && QFile::exists(m_runtimeSource.filePath("image/bin")); }
+
+    /// Serves a small, but real Java runtime. Everything matching one of the missing prefixes is left out of the manifest.
+    void serveRuntime(const QStringList& missing = {})
+    {
+        const QDir image(m_runtimeSource.filePath("image"));
+        QJsonObject files;
+        QDirIterator iter(image.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (iter.hasNext()) {
+            const QString name = image.relativeFilePath(iter.next());
+            if (std::ranges::any_of(missing, [&](const auto& prefix) { return name.startsWith(prefix); })) {
+                continue;
+            }
+            QFile file(iter.filePath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const auto data = file.readAll();
+            m_server.set("runtime/" + name, data);
+            files[name] = QJsonObject{
+                { "type", "file" },
+                { "executable", iter.fileInfo().isExecutable() },
+                { "downloads",
+                  QJsonObject{
+                      { "raw", QJsonObject{ { "url", m_server.url("runtime/" + name) },
+                                            { "sha1", QString(QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex()) } } } } }
+            };
+        }
+        m_server.set("manifest.json", json({ { "files", files } }));
+    }
+
+    /// What an interrupted download used to leave behind
+    void makeDamagedRuntime(const QString& without = "lib/modules")
+    {
+        const QDir image(m_runtimeSource.filePath("image"));
+        QDirIterator iter(image.path(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+        while (iter.hasNext()) {
+            const QString name = image.relativeFilePath(iter.next());
+            if (name == without) {
+                continue;
+            }
+            const QString target = installedPath() + '/' + name;
+            QVERIFY(QDir().mkpath(QFileInfo(target).absolutePath()));
+            QVERIFY(QFile::copy(iter.filePath(), target));
+        }
+        QVERIFY(QFile::exists(installedJava()));
+    }
+
+    Java::MetadataPtr runtimeMetadata()
+    {
+        auto metadata = std::make_shared<Java::Metadata>();
+        metadata->m_name = kJavaName;
+        metadata->url = m_server.url("manifest.json");
+        metadata->downloadType = Java::DownloadType::Manifest;
+        metadata->checksumHash = "";
+        return metadata;
+    }
+
+    static bool works(const QString& java)
+    {
+        QProcess process;
+        process.start(java, { "-version" });
+        return process.waitForFinished() && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+    }
+
+    /// Nothing may remain of a finished installation
+    static QStringList stagingDirs()
+    {
+        return QDir(APPLICATION->javaPath() + "/.staging").entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+    }
+
+    Outcome installRuntime()
+    {
+        auto task = makeShared<Java::InstallRuntimeTask>(runtimeMetadata(), installedPath());
+        task->setAskRetry(false);
+        Outcome outcome;
+        track(task.get(), outcome);
+        task->start();
+        [&] { QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout); }();
+        return outcome;
+    }
+
+    Outcome runAutoInstall(MinecraftInstance* instance, Net::Mode mode = Net::Mode::Online)
+    {
+        auto launch = LaunchTask::create(instance);
+        auto step = makeShared<AutoInstallJava>(launch.get(), mode);
+        launch->appendStep(step);
+        Outcome outcome;
+        track(step.get(), outcome);
+        launch->start();
+        [&] { QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000); }();
+        return outcome;
     }
 
     void serveJavaMeta(const QString& path, const QString& type = "manifest")
@@ -106,12 +212,12 @@ class OfflineIntegrationTest : public QObject {
                      json({ { "formatVersion", 1 },
                             { "uid", "net.minecraft.java" },
                             { "name", "Java" },
-                            { "versions", QJsonArray{ QJsonObject{ { "version", "java17" }, { "releaseTime", time } } } } }));
-        m_server.set("net.minecraft.java/java17.json",
+                            { "versions", QJsonArray{ QJsonObject{ { "version", "java99" }, { "releaseTime", time } } } } }));
+        m_server.set("net.minecraft.java/java99.json",
                      json({ { "formatVersion", 1 },
                             { "uid", "net.minecraft.java" },
                             { "name", "Java" },
-                            { "version", "java17" },
+                            { "version", "java99" },
                             { "releaseTime", time },
                             { "runtimes", QJsonArray{ QJsonObject{ { "name", kJavaName },
                                                                    { "vendor", "test" },
@@ -120,7 +226,7 @@ class OfflineIntegrationTest : public QObject {
                                                                    { "downloadType", type },
                                                                    { "packageType", "jre" },
                                                                    { "runtimeOS", SysInfo::getSupportedJavaArchitecture() },
-                                                                   { "version", QJsonObject{ { "major", 17 } } } } } } }));
+                                                                   { "version", QJsonObject{ { "major", kJavaMajor } } } } } } }));
     }
 
    private slots:
@@ -128,6 +234,18 @@ class OfflineIntegrationTest : public QObject {
     {
         // from now on every request ends up at our server
         APPLICATION->updateProxySettings("HTTP", "127.0.0.1", m_server.serverPort(), "", "");
+
+        // a minimal, but complete runtime
+        const QString jlink = JLINK_EXECUTABLE;
+        if (!jlink.isEmpty()) {
+            QProcess process;
+            process.start(jlink, { "--add-modules", "java.base", "--strip-debug", "--no-header-files", "--no-man-pages", "--output",
+                                   m_runtimeSource.filePath("image") });
+            QVERIFY(process.waitForFinished(120000));
+            if (process.exitCode() != 0) {
+                qWarning() << "jlink failed:" << process.readAll();
+            }
+        }
     }
 
     void init()
@@ -136,6 +254,9 @@ class OfflineIntegrationTest : public QObject {
         APPLICATION->settings()->set("MetaURLOverride", m_server.url());
         APPLICATION->settings()->set("AutomaticJavaSwitch", true);
         APPLICATION->settings()->set("AutomaticJavaDownload", true);
+        APPLICATION->settings()->set("AutomaticJavaUpdate", false);
+        APPLICATION->settings()->set("AutomaticJavaHashes", "{}");
+        APPLICATION->settings()->set("PinnedJavaPaths", "{}");
         QDir(APPLICATION->javaPath()).removeRecursively();
     }
 
@@ -334,6 +455,326 @@ class OfflineIntegrationTest : public QObject {
         QVERIFY(!launch->isRunning());
         QCOMPARE(outcome.aborted, 1);
         QCOMPARE(outcome.finished, 1);
+    }
+
+#define NEEDS_JLINK()                           \
+    if (!hasJlink()) {                          \
+        QSKIP("jlink is needed for this test"); \
+    }
+
+    void installRuntime_installs()
+    {
+        NEEDS_JLINK();
+        serveRuntime();
+        // left behind by a crash
+        QDir().mkpath(APPLICATION->javaPath() + "/.staging/stale/runtime");
+        const auto outcome = installRuntime();
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(works(installedJava()));
+        QTRY_COMPARE(stagingDirs(), QStringList());
+        QVERIFY(APPLICATION->settings()->get("AutomaticJavaHashes").toString().contains(kJavaName));
+    }
+
+    void installRuntime_replacesPrevious()
+    {
+        NEEDS_JLINK();
+        serveRuntime();
+        writeFile(installedPath() + "/old", "old");
+        const auto outcome = installRuntime();
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(works(installedJava()));
+        QVERIFY(!QFile::exists(installedPath() + "/old"));
+        QTRY_COMPARE(stagingDirs(), QStringList());
+    }
+
+    void installRuntime_failureKeepsPrevious_data()
+    {
+        QTest::addColumn<QStringList>("missing");
+        QTest::addColumn<QString>("broken");
+        QTest::newRow("no executable") << QStringList{ "bin/java" } << "";
+        QTest::newRow("does not run") << QStringList{ "lib/modules" } << "";
+        QTest::newRow("download fails") << QStringList{} << "lib/modules";
+    }
+
+    void installRuntime_failureKeepsPrevious()
+    {
+        NEEDS_JLINK();
+        QFETCH(QStringList, missing);
+        QFETCH(QString, broken);
+        serveRuntime(missing);
+        if (!broken.isEmpty()) {
+            m_server.set("runtime/" + broken, { .status = 404 });
+        }
+        auto outcome = installRuntime();
+        QCOMPARE(outcome.failed, 1);
+        QVERIFY(!QFile::exists(installedPath()));
+
+        writeFile(installedPath() + "/old", "old");
+        outcome = installRuntime();
+        QCOMPARE(outcome.failed, 1);
+        QCOMPARE(QDir(installedPath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{ "old" });
+        QTRY_COMPARE(stagingDirs(), QStringList());
+        QVERIFY(!APPLICATION->settings()->get("AutomaticJavaHashes").toString().contains(kJavaName));
+    }
+
+    void installRuntime_abortKeepsPrevious()
+    {
+        NEEDS_JLINK();
+        serveRuntime();
+        m_server.set("runtime/lib/modules", { .hang = true });
+        writeFile(installedPath() + "/old", "old");
+        Java::InstallRuntimeTask task(runtimeMetadata(), installedPath());
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_VERIFY_WITH_TIMEOUT(m_server.requests.contains("/runtime/lib/modules"), kTimeout);
+        QVERIFY(task.abort());
+        QTest::qWait(100);
+        QCOMPARE(outcome.aborted, 1);
+        QCOMPARE(outcome.finished, 1);
+        QCOMPARE(QDir(installedPath()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList{ "old" });
+        QTRY_COMPARE(stagingDirs(), QStringList());
+    }
+
+    void autoInstallJava_reinstallsDamagedRuntime_data()
+    {
+        QTest::addColumn<bool>("selected");
+        QTest::newRow("first launch") << false;
+        QTest::newRow("already selected by the instance") << true;
+    }
+
+    void autoInstallJava_reinstallsDamagedRuntime()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, selected);
+        auto instance = makeInstance("damaged");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        makeDamagedRuntime();
+        if (selected) {
+            instance->settings()->set("OverrideJavaLocation", true);
+            instance->settings()->set("AutomaticJava", true);
+            instance->settings()->set("JavaPath", installedJava());
+        }
+        const auto outcome = runAutoInstall(instance.get());
+        QCOMPARE(outcome.succeeded, 1);
+        QCOMPARE(instance->settings()->get("JavaPath").toString(), installedJava());
+        QVERIFY(works(installedJava()));
+    }
+
+    void installRuntime_waitsForOtherInstallation()
+    {
+        NEEDS_JLINK();
+        serveRuntime();
+        makeDamagedRuntime();
+        Java::InstallRuntimeTask first(runtimeMetadata(), installedPath()), second(runtimeMetadata(), installedPath());
+        Outcome firstOutcome, secondOutcome;
+        track(&first, firstOutcome);
+        track(&second, secondOutcome);
+        first.start();
+        second.start();
+        QTRY_COMPARE_WITH_TIMEOUT(firstOutcome.succeeded, 1, kTimeout);
+        writeFile(installedPath() + "/in-use", "");
+        QTRY_COMPARE_WITH_TIMEOUT(secondOutcome.succeeded, 1, kTimeout);
+        QVERIFY(QFile::exists(installedPath() + "/in-use"));  // it was not replaced again
+        QCOMPARE(m_server.requests.count("/manifest.json"), 1);
+        QTRY_COMPARE(stagingDirs(), QStringList());
+    }
+
+    void installRuntime_recoversInterruptedReplacement()
+    {
+        const QString staging = APPLICATION->javaPath() + "/.staging/";
+        writeFile(staging + kJavaName + ".previous/old", "old");
+        writeFile(staging + "other.previous/old", "outdated");
+        writeFile(APPLICATION->javaPath() + "/other/new", "new");
+        writeFile(staging + "abcdef/runtime/partial", "");
+        Java::cleanUpInterruptedInstalls(APPLICATION->javaPath());
+        QVERIFY(QFile::exists(installedPath() + "/old"));
+        QCOMPARE(QDir(APPLICATION->javaPath() + "/other").entryList(QDir::Files), QStringList{ "new" });
+        QCOMPARE(stagingDirs(), QStringList());
+    }
+
+    void installRuntime_rejectsInvalidNames_data()
+    {
+        QTest::addColumn<QString>("name");
+        for (const char* name : { "", ".", "..", ".staging", "a/b", "../other" }) {
+            QTest::newRow(qPrintable(QString("\"%1\"").arg(name))) << name;
+        }
+    }
+
+    void installRuntime_rejectsInvalidNames()
+    {
+        QFETCH(QString, name);
+        serveRuntime();
+        writeFile(installedPath() + "/old", "old");
+        auto metadata = runtimeMetadata();
+        metadata->m_name = name;
+        Java::InstallRuntimeTask task(metadata, APPLICATION->javaPath() + '/' + name);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QCOMPARE(outcome.failed, 1);
+        QVERIFY(QFile::exists(installedPath() + "/old"));
+        QVERIFY(m_server.requests.isEmpty());
+    }
+
+    void installRuntime_abortWhenStatusChanges()
+    {
+        NEEDS_JLINK();
+        serveRuntime();
+        Java::InstallRuntimeTask task(runtimeMetadata(), installedPath());
+        Outcome outcome;
+        track(&task, outcome);
+        connect(&task, &Task::status, &task, [&](const QString& status) {
+            if (status.contains("Checking")) {
+                task.abort();
+            }
+        });
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QCOMPARE(outcome.aborted, 1);
+        QVERIFY(!QFile::exists(installedPath()));
+    }
+
+    void installRuntime_keepsRuntimeInUse()
+    {
+        // any instance known to the launcher will do
+        const QString id = "running";
+        writeFile(APPLICATION->instances()->primaryDir() + '/' + id + "/instance.cfg",
+                  "[General]\nConfigVersion=1.3\nname=running\nInstanceType=OneSix\n");
+        APPLICATION->instances()->loadList();
+        auto* instance = APPLICATION->instances()->getInstanceById(id);
+        QVERIFY(instance);
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("JavaPath", installedJava());
+        instance->setRunning(true);
+        writeFile(installedPath() + "/old", "old");
+
+        Java::InstallRuntimeTask task(runtimeMetadata(), installedPath());
+        task.keepRuntimeInUse();
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        instance->setRunning(false);
+        QCOMPARE(outcome.failed, 1);
+        QVERIFY(QFile::exists(installedPath() + "/old"));
+    }
+
+    void autoInstallJava_detectsDamageAfterSuccessfulCheck()
+    {
+        NEEDS_JLINK();
+        auto instance = makeInstance("damaged-later");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        makeDamagedRuntime();
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("AutomaticJava", true);
+        instance->settings()->set("JavaPath", installedJava());
+        instance->settings()->set("JavaSignature", CheckJava::signature(installedJava()));
+        QCOMPARE(runAutoInstall(instance.get()).succeeded, 1);
+        QVERIFY(works(installedJava()));
+
+        // an intact one is not even checked again
+        instance->settings()->set("JavaSignature", CheckJava::signature(installedJava()));
+        m_server.requests.clear();
+        QCOMPARE(runAutoInstall(instance.get()).succeeded, 1);
+        QVERIFY(m_server.requests.isEmpty());
+    }
+
+    void autoInstallJava_offlineDoesNotSelectDamagedRuntime_data()
+    {
+        QTest::addColumn<bool>("selected");
+        QTest::addColumn<bool>("pinned");
+        QTest::newRow("installed") << false << false;
+        QTest::newRow("selected") << true << false;
+        QTest::newRow("selected and pinned") << true << true;
+    }
+
+    void autoInstallJava_offlineDoesNotSelectDamagedRuntime()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, selected);
+        QFETCH(bool, pinned);
+        auto instance = makeInstance("damaged-offline");
+        QVERIFY(instance);
+        makeDamagedRuntime();
+        if (selected) {
+            instance->settings()->set("OverrideJavaLocation", true);
+            instance->settings()->set("AutomaticJava", true);
+            instance->settings()->set("JavaPath", installedJava());
+        }
+        if (pinned) {
+            APPLICATION->settings()->set("PinnedJavaPaths", json({ { QString::number(kJavaMajor), installedJava() } }));
+        }
+        const auto outcome = runAutoInstall(instance.get(), Net::Mode::Offline);
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(instance->settings()->get("JavaPath").toString() != installedJava());
+    }
+
+    void autoInstallJava_failedUpdateKeepsRuntime()
+    {
+        NEEDS_JLINK();
+        auto instance = makeInstance("update");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        QCOMPARE(installRuntime().succeeded, 1);
+
+        APPLICATION->settings()->set("AutomaticJavaUpdate", true);
+        APPLICATION->settings()->set("AutomaticJavaHashes", json({ { kJavaName, "outdated" } }));
+        instance->settings()->set("OverrideJavaLocation", true);
+        instance->settings()->set("AutomaticJava", true);
+        instance->settings()->set("JavaPath", installedJava());
+        serveRuntime({ "lib/modules" });  // the update does not work
+        const auto requests = m_server.requests.size();
+        const auto outcome = runAutoInstall(instance.get());
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(m_server.requests.size() > requests);
+        QCOMPARE(instance->settings()->get("JavaPath").toString(), installedJava());
+        QVERIFY(works(installedJava()));
+    }
+
+    void ensureJavaRuntime_data()
+    {
+        QTest::addColumn<QString>("without");
+        QTest::newRow("not installed") << "";
+        QTest::newRow("damaged") << "lib/modules";
+#if defined(Q_OS_WIN)
+        QTest::newRow("no virtual machine") << "bin/server/jvm.dll";
+#endif
+    }
+
+    void ensureJavaRuntime()
+    {
+        NEEDS_JLINK();
+        QFETCH(QString, without);
+        auto instance = makeInstance("ensure");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        if (!without.isEmpty()) {
+            makeDamagedRuntime(without);
+        }
+        auto java = std::make_shared<QString>();
+        EnsureJavaRuntimeTask task(instance.get(), java);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(task.downloadedRuntime());
+        QCOMPARE(*java, installedJava());
+        QVERIFY(works(*java));
+
+        // and now it is used as it is
+        EnsureJavaRuntimeTask again(instance.get(), java);
+        Outcome second;
+        track(&again, second);
+        again.start();
+        QTRY_COMPARE_WITH_TIMEOUT(second.succeeded, 1, kTimeout);
+        QVERIFY(!again.downloadedRuntime());
     }
 
     void technicZip_finishes_data()
