@@ -148,7 +148,9 @@ void BaseEntityLoadTask::executeTask()
         return;
     }
     if (m_mode == Net::Mode::Offline) {
-        emitFailed(tr("Metadata file %1 is not available offline.").arg(m_entity->localFilename()));
+        emitFailed(tr("Metadata for %1 is not cached locally and cannot be downloaded in Offline Mode.\n"
+                      "Disable Offline Mode and connect to the Internet to download it first.")
+                       .arg(m_entity->localFilename()));
         return;
     }
     m_task.reset(new NetJob(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network()));
