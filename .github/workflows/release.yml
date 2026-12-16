@@ -50,8 +50,6 @@ jobs:
           mv ApocalypseMC-*.AppImage.zsync/ApocalypseMC-*-x86_64.AppImage.zsync ApocalypseMC-Linux-x86_64.AppImage.zsync
           mv ApocalypseMC-*.AppImage/ApocalypseMC-*-aarch64.AppImage ApocalypseMC-Linux-aarch64.AppImage
           mv ApocalypseMC-*.AppImage.zsync/ApocalypseMC-*-aarch64.AppImage.zsync ApocalypseMC-Linux-aarch64.AppImage.zsync
-          mv ApocalypseMC-macOS*/ApocalypseMC.zip ApocalypseMC-macOS-${{ env.VERSION }}.zip
-          mv ApocalypseMC-macOS*/ApocalypseMC.dmg ApocalypseMC-macOS-${{ env.VERSION }}.dmg
 
           tar --exclude='.git' -czf ApocalypseMC-${{ env.VERSION }}.tar.gz ApocalypseMC-${{ env.VERSION }}
 
@@ -107,6 +105,4 @@ jobs:
             ApocalypseMC-Windows-MSVC-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MSVC-Portable-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MSVC-Setup-${{ env.VERSION }}.exe
-            ApocalypseMC-macOS-${{ env.VERSION }}.zip
-            ApocalypseMC-macOS-${{ env.VERSION }}.dmg
             ApocalypseMC-${{ env.VERSION }}.tar.gz
