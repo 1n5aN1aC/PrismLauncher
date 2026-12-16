@@ -16,6 +16,7 @@ struct RemoteLoadStatus {
     bool finished = false;
     bool succeeded = false;
     Task::Ptr task;
+    QString error;
 };
 
 struct ComponentUpdateTaskData {

@@ -203,6 +203,7 @@ void ComponentUpdateTask::loadComponents()
     size_t taskIndex = 0;
     size_t componentIndex = 0;
     d->remoteLoadSuccessful = true;
+    QStringList failedComponents;
 
     // load all the components OR their lists...
     for (auto component : d->m_profile->d->components) {
@@ -234,9 +235,20 @@ void ComponentUpdateTask::loadComponents()
 #endif
         if (singleResult == LoadResult::LoadedLocal) {
             component->updateCachedData();
+        } else if (singleResult == LoadResult::Failed) {
+            const QString compLabel = component->m_version.isEmpty()
+                                          ? component->getName()
+                                          : QStringLiteral("%1 %2").arg(component->getName(), component->m_version);
+            if (d->netmode == Net::Mode::Offline) {
+                failedComponents.append(tr("  - %1 (not cached locally)").arg(compLabel));
+            } else if (loadTask && !loadTask->failReason().isEmpty()) {
+                failedComponents.append(tr("  - %1: %2").arg(compLabel, loadTask->failReason()));
+            } else {
+                failedComponents.append(QStringLiteral("  - %1").arg(compLabel));
+            }
         }
         result = composeLoadResult(result, singleResult);
-        if (loadTask) {
+        if (singleResult == LoadResult::RequiresRemote && loadTask) {
             qCDebug(instanceProfileResolveC) << d->m_profile->d->m_instance->name() << "|"
                                              << "Remote loading is being run for" << component->getName();
             connect(loadTask.get(), &Task::succeeded, this, [this, taskIndex]() { remoteLoadSucceeded(taskIndex); });
@@ -265,7 +277,24 @@ void ComponentUpdateTask::loadComponents()
             break;
         }
         case LoadResult::Failed: {
-            emitFailed(tr("Some component metadata load tasks failed."));
+            for (auto& status : d->remoteLoadStatusList) {
+                if (status.task) {
+                    disconnect(status.task.get(), nullptr, this, nullptr);
+                    if (!status.finished && status.task->isRunning()) {
+                        status.task->abort();
+                    }
+                }
+            }
+            d->remoteLoadStatusList.clear();
+            d->remoteTasksInProgress = 0;
+
+            if (d->netmode == Net::Mode::Offline) {
+                emitFailed(tr("Could not load metadata for the following components in Offline Mode:\n%1\n\n"
+                              "Disable Offline Mode and launch once with an Internet connection to download the required metadata.")
+                               .arg(failedComponents.join('\n')));
+            } else {
+                emitFailed(tr("Could not load metadata for the following components:\n%1").arg(failedComponents.join('\n')));
+            }
             return;
         }
     }
@@ -276,6 +305,7 @@ void ComponentUpdateTask::loadComponents()
 namespace {
 struct RequireEx : public Meta::Require {
     size_t indexOfFirstDependee = 0;
+    size_t indexOfVersionDependee = 0;
 };
 struct RequireCompositionResult {
     bool ok;
@@ -292,10 +322,13 @@ static RequireCompositionResult composeRequirement(const RequireEx& a, const Req
     out.indexOfFirstDependee = std::min(a.indexOfFirstDependee, b.indexOfFirstDependee);
     if (a.equalsVersion.isEmpty()) {
         out.equalsVersion = b.equalsVersion;
+        out.indexOfVersionDependee = b.indexOfVersionDependee;
     } else if (b.equalsVersion.isEmpty()) {
         out.equalsVersion = a.equalsVersion;
+        out.indexOfVersionDependee = a.indexOfVersionDependee;
     } else if (a.equalsVersion == b.equalsVersion) {
         out.equalsVersion = a.equalsVersion;
+        out.indexOfVersionDependee = a.indexOfVersionDependee;
     } else {
         // FIXME: mark error as explicit version conflict
         return { false, out };
@@ -314,7 +347,7 @@ static RequireCompositionResult composeRequirement(const RequireEx& a, const Req
 }
 
 // gather the requirements from all components, finding any obvious conflicts
-static bool gatherRequirementsFromComponents(const ComponentContainer& input, RequireExSet& output)
+static bool gatherRequirementsFromComponents(const ComponentContainer& input, RequireExSet& output, QStringList& conflicts)
 {
     bool succeeded = true;
     size_t componentNum = 0;
@@ -329,6 +362,7 @@ static bool gatherRequirementsFromComponents(const ComponentContainer& input, Re
             componenRequireEx.suggests = componentRequire.suggests;
             componenRequireEx.equalsVersion = componentRequire.equalsVersion;
             componenRequireEx.indexOfFirstDependee = componentNum;
+            componenRequireEx.indexOfVersionDependee = componentNum;
 
             if (found != output.cend()) {
                 // found... process it further
@@ -339,6 +373,10 @@ static bool gatherRequirementsFromComponents(const ComponentContainer& input, Re
                 } else {
                     qCCritical(instanceProfileResolveC) << "Conflicting requirements:" << componentRequire.uid
                                                         << "versions:" << componentRequire.equalsVersion << ";" << (*found).equalsVersion;
+                    const auto& versionDependee = input.at(found->indexOfVersionDependee);
+                    conflicts.append(QObject::tr("  - %1: %2 requires %3, while %4 requires %5")
+                                         .arg(componentRequire.uid, versionDependee->getName(), found->equalsVersion, component->getName(),
+                                              componentRequire.equalsVersion));
                 }
                 succeeded &= result.ok;
             } else {
@@ -376,7 +414,11 @@ static void getTrivialRemovals(const ComponentContainer& components, const Requi
  * toAdd - set of requirements than mean adding a new component
  * toChange - set of requirements that mean changing version of an existing component
  */
-static bool getTrivialComponentChanges(const ComponentIndex& index, const RequireExSet& input, RequireExSet& toAdd, RequireExSet& toChange)
+static bool getTrivialComponentChanges(const ComponentIndex& index,
+                                       const RequireExSet& input,
+                                       RequireExSet& toAdd,
+                                       RequireExSet& toChange,
+                                       QStringList& errors)
 {
     enum class Decision { Undetermined, Met, Missing, VersionNotSame, LockedVersionNotSame } decision = Decision::Undetermined;
 
@@ -384,6 +426,7 @@ static bool getTrivialComponentChanges(const ComponentIndex& index, const Requir
     bool succeeded = true;
     // list the composed requirements and say if they are met or unmet
     for (auto& req : input) {
+        ComponentPtr lockedComp;
         do {
             if (req.equalsVersion.isEmpty()) {
                 reqStr = QString("Req: %1").arg(req.uid);
@@ -404,6 +447,7 @@ static bool getTrivialComponentChanges(const ComponentIndex& index, const Requir
                 }
                 auto& comp = (*compIter);
                 if (comp->getVersion() != req.equalsVersion) {
+                    lockedComp = comp;
                     if (comp->isCustom()) {
                         decision = Decision::LockedVersionNotSame;
                     } else {
@@ -421,6 +465,7 @@ static bool getTrivialComponentChanges(const ComponentIndex& index, const Requir
         switch (decision) {
             case Decision::Undetermined:
                 qCCritical(instanceProfileResolveC) << "No decision for" << reqStr;
+                errors.append(QObject::tr("  - %1: could not determine dependency status").arg(req.uid));
                 succeeded = false;
                 break;
             case Decision::Met:
@@ -436,6 +481,8 @@ static bool getTrivialComponentChanges(const ComponentIndex& index, const Requir
                 break;
             case Decision::LockedVersionNotSame:
                 qCDebug(instanceProfileResolveC) << reqStr << "already has different version that cannot be changed.";
+                errors.append(QObject::tr("  - %1: version %2 is required, but %3 is installed and locked")
+                                  .arg(lockedComp->getName(), req.equalsVersion, lockedComp->getVersion()));
                 succeeded = false;
                 break;
         }
@@ -501,12 +548,14 @@ void ComponentUpdateTask::resolveDependencies(bool checkOnly)
 
     RequireExSet allRequires;
     QStringList toRemove;
+    QStringList conflicts;
     do {
         allRequires.clear();
         toRemove.clear();
-        if (!gatherRequirementsFromComponents(components, allRequires)) {
+        conflicts.clear();
+        if (!gatherRequirementsFromComponents(components, allRequires, conflicts)) {
             finalizeComponents();
-            emitFailed(tr("Conflicting requirements detected during dependency checking!"));
+            emitFailed(tr("Conflicting requirements detected during dependency checking:\n%1").arg(conflicts.join('\n')));
             return;
         }
         getTrivialRemovals(components, allRequires, toRemove);
@@ -520,16 +569,36 @@ void ComponentUpdateTask::resolveDependencies(bool checkOnly)
     } while (!toRemove.isEmpty());
     RequireExSet toAdd;
     RequireExSet toChange;
-    bool succeeded = getTrivialComponentChanges(componentIndex, allRequires, toAdd, toChange);
+    QStringList conflictErrors;
+    bool succeeded = getTrivialComponentChanges(componentIndex, allRequires, toAdd, toChange, conflictErrors);
     if (!succeeded) {
         finalizeComponents();
-        emitFailed(tr("Instance has conflicting dependencies."));
+        emitFailed(tr("Instance has conflicting dependencies:\n%1").arg(conflictErrors.join('\n')));
         return;
     }
     if (checkOnly) {
         finalizeComponents();
         if (toAdd.size() || toChange.size()) {
-            emitFailed(tr("Instance has unresolved dependencies while loading/checking for launch."));
+            QStringList unresolved;
+            for (const auto& add : toAdd) {
+                if (!add.equalsVersion.isEmpty()) {
+                    unresolved.append(tr("  - %1 %2 (missing)").arg(add.uid, add.equalsVersion));
+                } else if (!add.suggests.isEmpty()) {
+                    unresolved.append(tr("  - %1 %2 (missing, suggested)").arg(add.uid, add.suggests));
+                } else {
+                    unresolved.append(tr("  - %1 (missing)").arg(add.uid));
+                }
+            }
+            for (const auto& change : toChange) {
+                auto comp = componentIndex.value(change.uid);
+                if (comp) {
+                    unresolved.append(tr("  - %1: version %2 required (currently %3)")
+                                          .arg(comp->getName(), change.equalsVersion, comp->getVersion()));
+                } else {
+                    unresolved.append(tr("  - %1: version %2 required").arg(change.uid, change.equalsVersion));
+                }
+            }
+            emitFailed(tr("Instance has unresolved dependencies while loading/checking for launch:\n%1").arg(unresolved.join('\n')));
         } else {
             emitSucceeded();
         }
@@ -778,7 +847,7 @@ void ComponentUpdateTask::remoteLoadSucceeded(size_t taskIndex)
         return;
     }
     qCDebug(instanceProfileResolveC) << "Remote task" << taskIndex << "succeeded";
-    taskSlot.succeeded = false;
+    taskSlot.succeeded = true;
     taskSlot.finished = true;
     d->remoteTasksInProgress--;
     // update the cached data of the component from the downloaded version file.
@@ -808,6 +877,7 @@ void ComponentUpdateTask::remoteLoadFailed(size_t taskIndex, const QString& msg)
     d->remoteLoadSuccessful = false;
     taskSlot.succeeded = false;
     taskSlot.finished = true;
+    taskSlot.error = msg;
     d->remoteTasksInProgress--;
     checkIfAllFinished();
 }
@@ -827,16 +897,23 @@ void ComponentUpdateTask::checkIfAllFinished()
     } else {
         // remote load failed... report error and bail
         QStringList allErrorsList;
-        for (auto& item : d->remoteLoadStatusList) {
+        for (const auto& item : d->remoteLoadStatusList) {
             if (!item.succeeded) {
                 const ComponentPtr component = d->m_profile->getComponent(item.PackProfileIndex);
-                allErrorsList.append(tr("Could not download metadata for %1 %2. Please change the version or try again later.")
-                                         .arg(component->getName(), component->m_version));
+                const QString compLabel = component->m_version.isEmpty()
+                                              ? component->getName()
+                                              : QStringLiteral("%1 %2").arg(component->getName(), component->m_version);
+                if (item.error.isEmpty()) {
+                    allErrorsList.append(tr("  - %1: unknown error").arg(compLabel));
+                } else {
+                    allErrorsList.append(tr("  - %1: %2").arg(compLabel, item.error));
+                }
             }
         }
         d->remoteLoadStatusList.clear();
 
-        auto allErrors = allErrorsList.join("\n");
-        emitFailed(tr("Component metadata update task failed while downloading from remote server:\n%1").arg(allErrors));
+        auto allErrors = allErrorsList.join('\n');
+        emitFailed(tr("Could not download metadata for the following components:\n%1\n\nPlease change the version or try again later.")
+                       .arg(allErrors));
     }
 }
