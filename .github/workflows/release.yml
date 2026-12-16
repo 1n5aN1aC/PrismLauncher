@@ -45,23 +45,18 @@ jobs:
         run: |
           mv ${{ github.workspace }}/ApocalypseMC-source ApocalypseMC-${{ env.VERSION }}
           mv ApocalypseMC-Linux-Qt6-Portable*/ApocalypseMC-portable.tar.gz ApocalypseMC-Linux-Qt6-Portable-${{ env.VERSION }}.tar.gz
-          mv ApocalypseMC-Linux-aarch64-Qt6-Portable*/ApocalypseMC-portable.tar.gz ApocalypseMC-Linux-aarch64-Qt6-Portable-${{ env.VERSION }}.tar.gz
           mv ApocalypseMC-*.AppImage/ApocalypseMC-*-x86_64.AppImage ApocalypseMC-Linux-x86_64.AppImage
           mv ApocalypseMC-*.AppImage.zsync/ApocalypseMC-*-x86_64.AppImage.zsync ApocalypseMC-Linux-x86_64.AppImage.zsync
-          mv ApocalypseMC-*.AppImage/ApocalypseMC-*-aarch64.AppImage ApocalypseMC-Linux-aarch64.AppImage
-          mv ApocalypseMC-*.AppImage.zsync/ApocalypseMC-*-aarch64.AppImage.zsync ApocalypseMC-Linux-aarch64.AppImage.zsync
 
           tar --exclude='.git' -czf ApocalypseMC-${{ env.VERSION }}.tar.gz ApocalypseMC-${{ env.VERSION }}
 
           for d in ApocalypseMC-Windows-MSVC*; do
             cd "${d}" || continue
             LEGACY="$(echo -n ${d} | grep -o Legacy || true)"
-            ARM64="$(echo -n ${d} | grep -o arm64 || true)"
             INST="$(echo -n ${d} | grep -o Setup || true)"
             PORT="$(echo -n ${d} | grep -o Portable || true)"
             NAME="ApocalypseMC-Windows-MSVC"
             test -z "${LEGACY}" || NAME="${NAME}-Legacy"
-            test -z "${ARM64}" || NAME="${NAME}-arm64"
             test -z "${PORT}" || NAME="${NAME}-Portable"
             test -z "${INST}" || mv ApocalypseMC-*.exe ../${NAME}-Setup-${{ env.VERSION }}.exe
             test -n "${INST}" || zip -r -9 "../${NAME}-${{ env.VERSION }}.zip" *
@@ -92,16 +87,10 @@ jobs:
           files: |
             ApocalypseMC-Linux-x86_64.AppImage
             ApocalypseMC-Linux-x86_64.AppImage.zsync
-            ApocalypseMC-Linux-aarch64.AppImage
-            ApocalypseMC-Linux-aarch64.AppImage.zsync
             ApocalypseMC-Linux-Qt6-Portable-${{ env.VERSION }}.tar.gz
-            ApocalypseMC-Linux-aarch64-Qt6-Portable-${{ env.VERSION }}.tar.gz
             ApocalypseMC-Windows-MinGW-w64-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MinGW-w64-Portable-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MinGW-w64-Setup-${{ env.VERSION }}.exe
-            ApocalypseMC-Windows-MSVC-arm64-${{ env.VERSION }}.zip
-            ApocalypseMC-Windows-MSVC-arm64-Portable-${{ env.VERSION }}.zip
-            ApocalypseMC-Windows-MSVC-arm64-Setup-${{ env.VERSION }}.exe
             ApocalypseMC-Windows-MSVC-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MSVC-Portable-${{ env.VERSION }}.zip
             ApocalypseMC-Windows-MSVC-Setup-${{ env.VERSION }}.exe
