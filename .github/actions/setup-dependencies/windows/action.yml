@@ -14,6 +14,12 @@ runs:
   using: composite
 
   steps:
+    # NOTE: MinGW needs this too. vcpkg's cppwinrt port finds the Windows SDK through it, and it provides SignTool
+    - name: Enter VS Developer shell
+      uses: ilammy/msvc-dev-cmd@v1.13.0
+      with:
+        arch: amd64_x86
+
     - name: Setup Java
       uses: actions/setup-java@v6.3.0
       with:
