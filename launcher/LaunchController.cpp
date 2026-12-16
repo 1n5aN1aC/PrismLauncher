@@ -545,8 +545,9 @@ void LaunchController::onFailed(QString reason)
 
 bool LaunchController::askLaunchOffline(const QString& reason) const
 {
-    auto text = tr("The instance could not be prepared because of a network problem. It may still be possible to launch it offline, with the "
-                   "files which have already been downloaded.");
+    auto text =
+        tr("The instance could not be prepared because of a network problem. It may still be possible to launch it offline, with the "
+           "files which have already been downloaded.");
     if (m_accountToUse->accountType() != AccountType::Offline) {
         text += "\n\n" + tr("You will not be able to join most multiplayer servers.");
     }
