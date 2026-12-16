@@ -1,22 +1,22 @@
 name: Suggestion
 description: Make a suggestion
-labels: ["type: enhancement", "status: needs triage"]
+labels: ["enhancement"]
 body:
 - type: markdown
   attributes:
     value: |
-      ### Use this form to suggest a feature for Prism Launcher.
+      ### Use this form to suggest a feature for ApocalypseMC.
 - type: textarea
   attributes:
     label: Suggestion
-    description: What do you want Prism Launcher to do?
+    description: What do you want ApocalypseMC to do?
     placeholder: I want the cat button to meow.
   validations:
     required: true
 - type: textarea
   attributes:
     label: Benefit
-    description: Why do you need Prism Launcher to do this?
+    description: Why do you need ApocalypseMC to do this?
     placeholder: so that I can always hear a cat when I need to.
   validations:
     required: true
