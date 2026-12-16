@@ -395,14 +395,14 @@ void LaunchController::launchInstance()
     Q_ASSERT(m_session.get() != nullptr);
 
     if (!m_instance->reloadSettings()) {
-        QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Couldn't load the instance profile."));
-        emitFailed(tr("Couldn't load the instance profile."));
+        QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Couldn't load the instance settings."));
+        emitFailed(tr("Couldn't load the instance settings."));
         return;
     }
 
     m_launcher = m_instance->createLaunchTask(m_session, m_targetToJoin);
     if (!m_launcher) {
-        emitFailed(tr("Couldn't instantiate a launcher."));
+        emitFailed(tr("Failed to initialize the launch process for this instance."));
         return;
     }
 
@@ -434,7 +434,7 @@ void LaunchController::launchInstance()
 
     if (m_retriedOffline && !m_offlineFallbackReason.isEmpty()) {
         m_launcher->prependStep(makeShared<TextPrint>(
-            m_launcher, tr("Online update failed (%1), falling back to offline mode.\n").arg(m_offlineFallbackReason.trimmed()),
+            m_launcher, tr("Online update failed, falling back to offline mode.\n%1\n").arg(m_offlineFallbackReason.trimmed()),
             MessageLevel::Warning));
     }
 
@@ -459,7 +459,7 @@ void LaunchController::readyForLaunch()
     QString error;
     if (!m_profiler->check(&error)) {
         m_launcher->abort();
-        emitFailed("Profiler startup failed!");
+        emitFailed(tr("Profiler startup failed: %1").arg(error));
         QMessageBox::critical(m_parentWidget, tr("Error!"), tr("Profiler check for %1 failed: %2").arg(m_profiler->name(), error));
         return;
     }
@@ -492,7 +492,7 @@ void LaunchController::readyForLaunch()
         msg.setModal(true);
         msg.exec();
         m_launcher->abort();
-        emitFailed("Profiler startup failed!");
+        emitFailed(tr("Profiler startup failed: %1").arg(message));
     });
     profilerInstance->beginProfiling(m_launcher);
 }

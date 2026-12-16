@@ -45,7 +45,7 @@ void TaskStepWrapper::updateFinished()
             m_abortedByUser = true;
         }
         m_failedDueToConnectivity = !m_abortedByUser && (NetJob::connectivityFailureCount() != m_connectivityFailuresBefore);
-        QString reason = tr("Instance update failed because: %1\n\n").arg(m_task->failReason());
+        QString reason = tr("Failed to prepare instance:\n%1\n\n").arg(m_task->failReason());
         m_task.reset();
         emit logLine(reason, MessageLevel::Fatal);
         emitFailed(reason);
