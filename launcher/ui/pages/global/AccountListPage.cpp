@@ -140,6 +140,13 @@ void AccountListPage::on_actionAddMicrosoft_triggered()
 
 void AccountListPage::on_actionAddOffline_triggered()
 {
+    if (!m_accounts->anyAccountIsValid()) {
+        QMessageBox::warning(this, tr("Warning"),
+                             tr("You should not use offline accounts except for development."
+                                "<br><br>"
+                                "If you have lost your account you can contact Microsoft for support."));
+    }
+
     ChooseOfflineNameDialog dialog(tr("Please enter your desired username to add your offline account."), this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
