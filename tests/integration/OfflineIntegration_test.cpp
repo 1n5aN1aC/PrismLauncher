@@ -24,10 +24,15 @@
 #include "LaunchController.h"
 #include "SysInfo.h"
 #include "TestServer.h"
+#include "java/JavaInstall.h"
+#include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
 #include "java/download/InstallRuntimeTask.h"
 #include "launch/LaunchTask.h"
 #include "launch/steps/CheckJava.h"
+#include "meta/Index.h"
+#include "meta/Version.h"
+#include "meta/VersionList.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/OfflineReadiness.h"
 #include "minecraft/PackProfile.h"
@@ -989,6 +994,150 @@ public class Installer {
         again.start();
         QTRY_COMPARE_WITH_TIMEOUT(second.succeeded, 1, kTimeout);
         QVERIFY(!again.downloadedRuntime());
+    }
+
+    void ensureJavaRuntime_withInstalledJava_data()
+    {
+        QTest::addColumn<bool>("available");
+        QTest::addColumn<bool>("downloadWorks");
+        QTest::newRow("downloaded anyway") << true << true;
+        QTest::newRow("failed download is reported") << true << false;
+        QTest::newRow("nothing to download for this system") << false << false;
+    }
+
+    void ensureJavaRuntime_withInstalledJava()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, available);
+        QFETCH(bool, downloadWorks);
+        auto instance = makeInstance("ensure-installed");
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        if (downloadWorks) {
+            serveRuntime();
+        }
+
+        // the metadata stays loaded, so it has to be changed there
+        auto* index = APPLICATION->metadataIndex();
+        auto version = index->get("net.minecraft.java")->getVersion(QString("java%1").arg(kJavaMajor));
+        if (!version->isLoaded()) {
+            Outcome loaded;
+            auto load = index->loadVersion("net.minecraft.java", version->version(), Net::Mode::Online);
+            track(load.get(), loaded);
+            load->start();
+            QTRY_COMPARE_WITH_TIMEOUT(loaded.succeeded, 1, kTimeout);
+        }
+        const auto runtimes = version->data()->runtimes;
+        if (!available) {
+            version->data()->runtimes.clear();
+        }
+        auto restoreRuntimes = qScopeGuard([&] { version->data()->runtimes = runtimes; });
+
+        // pretend that a compatible Java is installed on this system
+        auto* javas = APPLICATION->javalist();
+        if (!javas->isLoaded()) {
+            Outcome loaded;
+            auto load = javas->getLoadTask();
+            track(load.get(), loaded);
+            QTRY_COMPARE_WITH_TIMEOUT(loaded.finished, 1, 60000);
+        }
+        QList<BaseVersion::Ptr> previous;
+        for (int i = 0; i < javas->count(); i++) {
+            previous.append(javas->at(i));
+        }
+        const QString systemJava = m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable);
+        javas->updateListData({ std::make_shared<JavaInstall>(QString("%1.0.1").arg(kJavaMajor), "64", systemJava) });
+        auto restoreJavas = qScopeGuard([&] { javas->updateListData(previous); });
+
+        auto java = std::make_shared<QString>();
+        EnsureJavaRuntimeTask task(instance.get(), java);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QCOMPARE(outcome.succeeded, !available || downloadWorks ? 1 : 0);
+        QCOMPARE(task.downloadedRuntime(), downloadWorks);
+        QCOMPARE(*java, !available ? systemJava : downloadWorks ? installedJava() : QString());
+        QCOMPARE(QFile::exists(installedJava()), downloadWorks);
+    }
+
+    void ensureJavaRuntime_prefersWantedName()
+    {
+        NEEDS_JLINK();
+        // the first major only has another runtime for this system
+        const int otherMajor = kJavaMajor - 1;
+        auto instance = makeInstance("ensure-majors", { { "compatibleJavaMajors", QJsonArray{ otherMajor, kJavaMajor } } });
+        QVERIFY(instance);
+        serveJavaMeta("manifest.json");
+        serveRuntime();
+        const QString time = "2024-01-01T00:00:00+00:00";
+        m_server.set(QString("net.minecraft.java/java%1.json").arg(otherMajor),
+                     json({ { "formatVersion", 1 },
+                            { "uid", "net.minecraft.java" },
+                            { "name", "Java" },
+                            { "version", QString("java%1").arg(otherMajor) },
+                            { "releaseTime", time },
+                            { "runtimes", QJsonArray{ QJsonObject{ { "name", "other-runtime" },
+                                                                   { "vendor", "test" },
+                                                                   { "url", m_server.url("manifest.json") },
+                                                                   { "releaseTime", time },
+                                                                   { "downloadType", "manifest" },
+                                                                   { "packageType", "jre" },
+                                                                   { "runtimeOS", SysInfo::getSupportedJavaArchitecture() },
+                                                                   { "version", QJsonObject{ { "major", otherMajor } } } } } } }));
+
+        auto java = std::make_shared<QString>();
+        EnsureJavaRuntimeTask task(instance.get(), java);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QCOMPARE(outcome.succeeded, 1);
+        QVERIFY(m_server.requests.contains(QString("/net.minecraft.java/java%1.json").arg(otherMajor)));
+        QCOMPARE(*java, installedJava());
+        QVERIFY(!QDir(APPLICATION->javaPath()).exists("other-runtime"));
+    }
+
+    void ensureJavaRuntime_unknownRequirements_data()
+    {
+        QTest::addColumn<bool>("installed");
+        QTest::newRow("Java installed") << true;
+        QTest::newRow("no Java") << false;
+    }
+
+    void ensureJavaRuntime_unknownRequirements()
+    {
+        NEEDS_JLINK();
+        QFETCH(bool, installed);
+        auto instance = makeInstance("ensure-unknown", { { "compatibleJavaMajors", QJsonArray{} }, { "compatibleJavaName", "" } });
+        QVERIFY(instance);
+        auto* javas = APPLICATION->javalist();
+        if (!javas->isLoaded()) {
+            Outcome loaded;
+            auto load = javas->getLoadTask();
+            track(load.get(), loaded);
+            QTRY_COMPARE_WITH_TIMEOUT(loaded.finished, 1, 60000);
+        }
+        QList<BaseVersion::Ptr> previous;
+        for (int i = 0; i < javas->count(); i++) {
+            previous.append(javas->at(i));
+        }
+        const QString systemJava = m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable);
+        QList<BaseVersion::Ptr> available;
+        if (installed) {
+            available.append(std::make_shared<JavaInstall>("17.0.1", "64", systemJava));
+        }
+        javas->updateListData(available);
+        auto restoreJavas = qScopeGuard([&] { javas->updateListData(previous); });
+
+        auto java = std::make_shared<QString>();
+        EnsureJavaRuntimeTask task(instance.get(), java);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, kTimeout);
+        QCOMPARE(outcome.succeeded, installed ? 1 : 0);
+        QCOMPARE(*java, installed ? systemJava : QString());
     }
 
     void javaWizard_asksOnce_data()

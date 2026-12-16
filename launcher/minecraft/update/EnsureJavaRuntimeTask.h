@@ -42,10 +42,12 @@ class EnsureJavaRuntimeTask : public Task {
     bool abort() override;
 
    private:
+    void loadJavaMetadata();
     void tryNextMajorJava();
-    void findOrDownloadJava();
-    void useDetectedOrDownloadJava();
     void downloadJava(Meta::Version::Ptr version);
+    void useRuntime(const Java::MetadataPtr& runtime);
+    void useDetectedJava();
+    void selectDetectedJava();
     void installJava(const Java::MetadataPtr& runtime, const QString& finalPath, const QString& finalJavaExe);
     void wireSubTask(Task* task);
     bool handleAborted();
@@ -59,6 +61,7 @@ class EnsureJavaRuntimeTask : public Task {
     QList<int> m_compatibleMajors;
     qsizetype m_majorIndex = 0;
     Task::Ptr m_currentTask;
+    Java::MetadataPtr m_otherRuntime;
     QString m_lastError;
     QString m_damagedJava;
     bool m_downloaded = false;

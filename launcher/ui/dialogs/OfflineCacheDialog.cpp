@@ -88,7 +88,7 @@ OfflineCacheDialog::OfflineCacheDialog(QWidget* parent) : QDialog(parent)
     m_loadersCheck->setChecked(true);
     mainLayout->addWidget(m_loadersCheck);
 
-    m_javaCheck = new QCheckBox(tr("Also download compatible Java runtime(s) if missing"), this);
+    m_javaCheck = new QCheckBox(tr("Also download compatible Java runtime(s), even if Java is installed on this computer"), this);
     m_javaCheck->setChecked(BuildConfig.JAVA_DOWNLOADER_ENABLED);
     m_javaCheck->setVisible(BuildConfig.JAVA_DOWNLOADER_ENABLED);
     mainLayout->addWidget(m_javaCheck);

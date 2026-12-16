@@ -70,50 +70,52 @@ void EnsureJavaRuntimeTask::executeTask()
                 } else {
                     qWarning() << "The installed Java runtime is damaged:" << wantedJavaExe;
                     m_damagedJava = wantedJavaExe;
-                    findOrDownloadJava();
+                    loadJavaMetadata();
                 }
             });
             return;
         }
     }
 
-    findOrDownloadJava();
+    loadJavaMetadata();
 }
 
-void EnsureJavaRuntimeTask::findOrDownloadJava()
+void EnsureJavaRuntimeTask::useDetectedJava()
 {
     auto* javas = APPLICATION->javalist();
-    if (!m_compatibleMajors.isEmpty() && !javas->isLoaded()) {
+    if (!javas->isLoaded()) {
         setStatus(tr("Looking for a compatible Java..."));
-        connect(javas->getLoadTask().get(), &Task::finished, this, &EnsureJavaRuntimeTask::useDetectedOrDownloadJava);
+        connect(javas->getLoadTask().get(), &Task::finished, this, &EnsureJavaRuntimeTask::selectDetectedJava);
         return;
     }
-    useDetectedOrDownloadJava();
+    selectDetectedJava();
 }
 
-void EnsureJavaRuntimeTask::useDetectedOrDownloadJava()
+void EnsureJavaRuntimeTask::selectDetectedJava()
 {
     if (!isRunning() || handleAborted()) {
         return;
     }
 
-    // 2. Check if any compatible Java is already detected in javalist()
-    if (!m_compatibleMajors.isEmpty()) {
-        if (auto* javas = APPLICATION->javalist()) {
-            for (int i = 0; i < javas->count(); ++i) {
-                auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
-                if (java && QFileInfo::exists(java->path) && !isDamaged(java->path) && Java::hasVirtualMachine(java->path) &&
-                    m_compatibleMajors.contains(java->id.major())) {
-                    finishWithJava(java->path);
-                    return;
-                }
-            }
+    auto* javas = APPLICATION->javalist();
+    for (int i = 0; i < javas->count(); ++i) {
+        auto java = std::dynamic_pointer_cast<JavaInstall>(javas->at(i));
+        if (java && QFileInfo::exists(java->path) && !isDamaged(java->path) && Java::hasVirtualMachine(java->path) &&
+            (m_compatibleMajors.isEmpty() || m_compatibleMajors.contains(java->id.major()))) {
+            finishWithJava(java->path);
+            return;
         }
     }
 
-    // 3. Download a compatible Java runtime into APPLICATION->javaPath()
+    emitFailed(tr("No compatible Java runtime was found for %1-%2.").arg(SysInfo::currentSystem(), SysInfo::useQTForArch()));
+}
+
+void EnsureJavaRuntimeTask::loadJavaMetadata()
+{
+    // 2. Download a compatible Java runtime into APPLICATION->javaPath(). A Java that is installed on this system does not replace it: a
+    // launch that may download Java would still do so, and the data folder may be moved to a system without Java.
     if (m_supportedArch.isEmpty() || m_compatibleMajors.isEmpty()) {
-        emitSucceeded();
+        useDetectedJava();
         return;
     }
 
@@ -182,8 +184,11 @@ void EnsureJavaRuntimeTask::tryNextMajorJava()
     if (m_majorIndex >= m_compatibleMajors.size()) {
         if (!m_lastError.isEmpty()) {
             emitFailed(tr("Failed to download compatible Java runtime: %1").arg(m_lastError));
+        } else if (m_otherRuntime) {
+            useRuntime(m_otherRuntime);
         } else {
-            emitFailed(tr("No compatible Java runtime was found for %1-%2.").arg(SysInfo::currentSystem(), SysInfo::useQTForArch()));
+            // 3. There is nothing to download for this system
+            useDetectedJava();
         }
         return;
     }
@@ -226,51 +231,42 @@ void EnsureJavaRuntimeTask::downloadJava(Meta::Version::Ptr version)
         return;
     }
 
-    const auto& runtimes = version->data()->runtimes;
-    Java::MetadataPtr chosen;
-
-    // Prefer exact wantedJavaName match for this architecture
-    if (!m_wantedJavaName.isEmpty()) {
-        for (const auto& java : runtimes) {
-            if (java && java->runtimeOS == m_supportedArch && java->name() == m_wantedJavaName) {
-                chosen = java;
-                break;
-            }
+    for (const auto& java : version->data()->runtimes) {
+        if (!java || java->runtimeOS != m_supportedArch) {
+            continue;
+        }
+        if (java->name() == m_wantedJavaName) {
+            useRuntime(java);
+            return;
+        }
+        // only used if the wanted one does not exist for any major
+        if (!m_otherRuntime) {
+            m_otherRuntime = java;
         }
     }
-    // Fallback to any runtime matching this architecture
-    if (!chosen) {
-        for (const auto& java : runtimes) {
-            if (java && java->runtimeOS == m_supportedArch) {
-                chosen = java;
-                break;
-            }
-        }
-    }
+    tryNextMajorJava();
+}
 
-    if (!chosen) {
-        tryNextMajorJava();
-        return;
-    }
-
+void EnsureJavaRuntimeTask::useRuntime(const Java::MetadataPtr& runtime)
+{
     QDir javaDir(APPLICATION->javaPath());
-    const QString finalPath = javaDir.absoluteFilePath(chosen->m_name);
+    const QString finalPath = javaDir.absoluteFilePath(runtime->m_name);
     const QString finalJavaExe = FS::PathCombine(finalPath, "bin", JavaUtils::javaExecutable);
 
     if (QFileInfo::exists(finalJavaExe) && !isDamaged(finalJavaExe)) {
-        Java::checkRuntime(finalJavaExe, this, [this, chosen, finalPath, finalJavaExe](bool works) {
+        Java::checkRuntime(finalJavaExe, this, [this, runtime, finalPath, finalJavaExe](bool works) {
             if (!isRunning() || handleAborted()) {
                 return;
             }
             if (works) {
                 finishWithJava(finalJavaExe);
             } else {
-                installJava(chosen, finalPath, finalJavaExe);
+                installJava(runtime, finalPath, finalJavaExe);
             }
         });
         return;
     }
-    installJava(chosen, finalPath, finalJavaExe);
+    installJava(runtime, finalPath, finalJavaExe);
 }
 
 void EnsureJavaRuntimeTask::installJava(const Java::MetadataPtr& runtime, const QString& finalPath, const QString& finalJavaExe)
@@ -280,6 +276,10 @@ void EnsureJavaRuntimeTask::installJava(const Java::MetadataPtr& runtime, const 
     m_currentTask = install;
 
     setStatus(tr("Downloading Java %1 (%2)...").arg(runtime->version.toString(), runtime->m_name));
+    // the status may have been answered with an abort
+    if (!isRunning() || handleAborted()) {
+        return;
+    }
 
     connect(m_currentTask.get(), &Task::failed, this, [this](const QString& reason) {
         if (handleAborted()) {
@@ -294,6 +294,9 @@ void EnsureJavaRuntimeTask::installJava(const Java::MetadataPtr& runtime, const 
         }
     });
     connect(m_currentTask.get(), &Task::succeeded, this, [this, finalJavaExe] {
+        if (!isRunning() || handleAborted()) {
+            return;
+        }
         m_downloaded = true;
         finishWithJava(finalJavaExe);
     });
