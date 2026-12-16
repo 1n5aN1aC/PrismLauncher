@@ -37,6 +37,7 @@
 #include <QFileInfo>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 
 #include <settings/Setting.h>
 #include <settings/SettingsObject.h>
@@ -46,8 +47,11 @@
 #include "BuildConfig.h"
 #include "FileSystem.h"
 #include "Json.h"
+#include "SysInfo.h"
 #include "java/JavaInstallList.h"
 #include "java/JavaUtils.h"
+#include "minecraft/MinecraftInstance.h"
+#include "minecraft/PackProfile.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -513,6 +517,54 @@ QList<QString> JavaUtils::FindJavaPaths()
     return addJavasFromEnv(javas);
 }
 #endif
+
+QString JavaUtils::missingJavaHelp(MinecraftInstance* instance)
+{
+    QStringList majors;
+    const auto profile = instance->getPackProfile()->getProfile();
+    if (profile) {
+        for (int major : profile->getCompatibleJavaMajors()) {
+            majors << QString::number(major);
+        }
+    }
+    const QString needed =
+        majors.isEmpty() ? tr("This instance needs a compatible Java version.")
+                         : tr("This instance needs Java %1.", "%1 is a version, or a list of them").arg(majors.join(tr(" or ", "Java 17 or 21")));
+
+    QStringList lines{ needed };
+
+    auto* global = APPLICATION->settings();
+    auto* settings = instance->settings();
+    // these have to match what AutoInstallJava does
+    const bool overridden = settings->get("OverrideJavaLocation").toBool() && QFileInfo::exists(settings->get("JavaPath").toString());
+    const bool autoSwitch = global->get("AutomaticJavaSwitch").toBool();
+    const bool autoDownload = global->get("AutomaticJavaDownload").toBool();
+    const bool canDownload = BuildConfig.JAVA_DOWNLOADER_ENABLED && !SysInfo::getSupportedJavaArchitecture().isEmpty() &&
+                             !majors.isEmpty() && !profile->getCompatibleJavaName().isEmpty();
+
+    if (overridden) {
+        lines << tr("It is set to use a specific Java. Select another one in the Java settings of the instance, or turn off \"Java "
+                    "Installation\" there.");
+    }
+    if (canDownload) {
+        if (!autoSwitch || !autoDownload) {
+            lines << tr("The launcher can download it: enable \"Auto-detect Java version\" and \"Auto-download Mojang Java\" in the Java "
+                        "settings of the launcher, then launch while online, with \"Offline Mode\" turned off.");
+        } else {
+            lines << tr("To download it automatically, connect to the Internet and launch with \"Offline Mode\" turned off.");
+        }
+    }
+    if (!overridden) {
+        lines << tr("You can also install Java yourself, and select it in the Java settings of the instance.");
+    }
+    if (autoSwitch) {
+        const auto pinned = Json::toMap(global->get("PinnedJavaPaths").toString());
+        if (std::ranges::any_of(majors, [&pinned](const QString& major) { return !pinned.value(major).toString().isEmpty(); })) {
+            lines << tr("Also check that \"Pinned Java Installations\" in the Java settings of the launcher are correct.");
+        }
+    }
+    return lines.join('\n');
+}
 
 QString JavaUtils::getJavaCheckPath()
 {

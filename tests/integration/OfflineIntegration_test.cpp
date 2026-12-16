@@ -10,9 +10,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRadioButton>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QWizard>
 
 #include "Application.h"
 #include "BuildConfig.h"
@@ -26,12 +28,14 @@
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "minecraft/launch/AutoInstallJava.h"
+#include "minecraft/launch/VerifyJavaInstall.h"
 #include "minecraft/update/EnsureJavaRuntimeTask.h"
 #include "modplatform/technic/SingleZipPackInstallTask.h"
 #include "net/NetJob.h"
 #include "net/Request.h"
 #include "settings/INISettingsObject.h"
 #include "ui/dialogs/NetworkJobFailedDialog.h"
+#include "ui/setupwizard/AutoJavaWizardPage.h"
 
 namespace {
 void writeFile(const QString& path, const QByteArray& data)
@@ -72,6 +76,26 @@ NetworkJobFailedDialog* findRetryDialog()
     }
     return nullptr;
 }
+
+QStringList s_setupPages;
+
+/// The setup wizard blocks the constructor of the Application. Notes which pages it shows, and accepts it.
+void completeSetupWizard()
+{
+    auto* timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, qApp, [] {
+        for (auto* widget : QApplication::topLevelWidgets()) {
+            if (auto* wizard = qobject_cast<QWizard*>(widget); wizard && wizard->isVisible()) {
+                for (int id : wizard->pageIds()) {
+                    s_setupPages << wizard->page(id)->metaObject()->className();
+                }
+                wizard->accept();
+            }
+        }
+    });
+    timer->start(50);
+}
+Q_COREAPP_STARTUP_FUNCTION(completeSetupWizard)
 
 constexpr int kTimeout = 30000;
 const QString kJavaName = "test-runtime";
@@ -777,6 +801,88 @@ class OfflineIntegrationTest : public QObject {
         QVERIFY(!again.downloadedRuntime());
     }
 
+    void javaWizard_asksOnce_data()
+    {
+        QTest::addColumn<bool>("enable");
+        QTest::newRow("enable") << true;
+        QTest::newRow("disable") << false;
+    }
+
+    void javaWizard_asksOnce()
+    {
+        QFETCH(bool, enable);
+        auto* settings = APPLICATION->settings();
+        // a new installation
+        settings->set("AutomaticJavaSwitch", true);
+        settings->set("AutomaticJavaDownload", false);
+        settings->set("IgnoreJavaWizard", false);
+        settings->set("UserAskedAboutAutomaticJavaDownload", false);
+        QCOMPARE(AutoJavaWizardPage::isRequired(), BuildConfig.JAVA_DOWNLOADER_ENABLED);
+
+        AutoJavaWizardPage page;
+        page.findChild<QRadioButton*>(enable ? "defaultSettingsRadioButton" : "previousSettingsRadioButton")->setChecked(true);
+        QVERIFY(page.validatePage());
+        QCOMPARE(settings->get("AutomaticJavaDownload").toBool(), enable);
+        QCOMPARE(settings->get("AutomaticJavaSwitch").toBool(), true);
+        QVERIFY(!AutoJavaWizardPage::isRequired());
+
+        // going back to change the answer
+        page.findChild<QRadioButton*>(enable ? "previousSettingsRadioButton" : "defaultSettingsRadioButton")->setChecked(true);
+        QVERIFY(page.validatePage());
+        QCOMPARE(settings->get("AutomaticJavaDownload").toBool(), !enable);
+    }
+
+    void javaWizard_isShownOnFirstStart()
+    {
+        QCOMPARE(s_setupPages, BuildConfig.JAVA_DOWNLOADER_ENABLED ? QStringList{ "AutoJavaWizardPage" } : QStringList{});
+    }
+
+    void missingJava_explainsWhatToDo_data()
+    {
+        QTest::addColumn<bool>("download");
+        QTest::addColumn<bool>("installed");
+        QTest::newRow("download disabled") << false << false;
+        QTest::newRow("download enabled") << true << false;
+        QTest::newRow("incompatible Java chosen by the user") << false << true;
+    }
+
+    void missingJava_explainsWhatToDo()
+    {
+        QFETCH(bool, download);
+        QFETCH(bool, installed);
+        if (installed) {
+            NEEDS_JLINK();
+        }
+        auto instance = makeInstance("no-java");
+        QVERIFY(instance);
+        APPLICATION->settings()->set("AutomaticJavaDownload", download);
+        if (installed) {
+            instance->settings()->set("OverrideJavaLocation", true);
+            instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
+        }
+        auto launch = LaunchTask::create(instance.get());
+        launch->appendStep(makeShared<AutoInstallJava>(launch.get(), Net::Mode::Offline));
+        auto check = makeShared<CheckJava>(launch.get());
+        auto verify = makeShared<VerifyJavaInstall>(launch.get());
+        QStringList log;
+        for (LaunchStep* step : std::initializer_list<LaunchStep*>{ check.get(), verify.get() }) {
+            connect(step, &LaunchStep::logLine, step, [&log](const QString& line) { log << line; });
+        }
+        launch->appendStep(check);
+        launch->appendStep(verify);
+        Outcome outcome;
+        track(launch.get(), outcome);
+        launch->start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.finished, 1, 60000);
+        QCOMPARE(outcome.failed, 1);
+        QVERIFY2(outcome.reason.contains(QString("Java %1").arg(kJavaMajor)), qPrintable(outcome.reason));
+        const bool canDownload = BuildConfig.JAVA_DOWNLOADER_ENABLED && !SysInfo::getSupportedJavaArchitecture().isEmpty();
+        QCOMPARE(outcome.reason.contains("Auto-download Mojang Java"), canDownload && !download);
+        QCOMPARE(outcome.reason.contains("connect to the Internet"), canDownload && download);
+        QCOMPARE(outcome.reason.contains("specific Java"), installed);
+        QVERIFY(log.contains(JavaUtils::missingJavaHelp(instance.get())));
+    }
+
     void technicZip_finishes_data()
     {
         QTest::addColumn<bool>("abort");
@@ -832,10 +938,10 @@ int main(int argc, char** argv)
     for (const char* variable : { "TMPDIR", "TEMP", "TMP" }) {
         qputenv(variable, dataDir.filePath("tmp").toLocal8Bit());
     }
-    // skip everything that would ask questions on startup
+    // skip everything but the Java page of the setup wizard, see completeSetupWizard()
     writeFile(dataDir.filePath(BuildConfig.LAUNCHER_CONFIGFILE),
-              "[General]\nConfigVersion=1.3\nLanguage=en_US\nApplicationTheme=bright\nIconTheme=flat\nIgnoreJavaWizard=true\n"
-              "UserAskedAboutAutomaticJavaDownload=true\nRequestTimeout=5\n"
+              "[General]\nConfigVersion=1.3\nLanguage=en_US\nApplicationTheme=bright\nIconTheme=flat\n"
+              "RequestTimeout=5\n"
               // nothing listens there: requests made during startup must not reach the Internet
               "ProxyType=HTTP\nProxyAddr=127.0.0.1\nProxyPort=1\n");
 

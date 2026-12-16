@@ -66,7 +66,9 @@ void CheckJava::executeTask()
 
     auto realJavaPath = QStandardPaths::findExecutable(m_javaPath);
     if (realJavaPath.isEmpty()) {
-        if (perInstance) {
+        if (javaPathSetting.isEmpty()) {
+            emit logLine(tr("No Java is selected, and no compatible one was found."), MessageLevel::Warning);
+        } else if (perInstance) {
             emit logLine(QString("The Java binary \"%1\" couldn't be found. Please fix the Java path "
                                  "override in the instance's settings or disable it.")
                              .arg(javaPathSetting),
@@ -77,7 +79,9 @@ void CheckJava::executeTask()
                              .arg(javaPathSetting),
                          MessageLevel::Warning);
         }
-        emitFailed(tr("Java path is not valid."));
+        const auto help = JavaUtils::missingJavaHelp(instance);
+        emit logLine(help, MessageLevel::Error);
+        emitFailed(tr("No usable Java was found.") + "\n\n" + help);
         return;
     } else {
         emit logLine("Java path is:\n  " + m_javaPath, MessageLevel::Launcher);

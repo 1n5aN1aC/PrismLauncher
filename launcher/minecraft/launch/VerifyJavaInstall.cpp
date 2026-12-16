@@ -40,6 +40,7 @@
 #include "MessageLevel.h"
 #include "java/JavaInstall.h"
 #include "java/JavaInstallList.h"
+#include "java/JavaUtils.h"
 #include "java/JavaVersion.h"
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
@@ -87,5 +88,7 @@ void VerifyJavaInstall::executeTask()
                     "you're doing."),
                  MessageLevel::Error);
 
-    emitFailed(tr("Incompatible Java version (Java %1).").arg(javaVersion.major()));
+    const auto help = JavaUtils::missingJavaHelp(instance);
+    emit logLine(help, MessageLevel::Error);
+    emitFailed(tr("Incompatible Java version (Java %1).").arg(javaVersion.major()) + "\n\n" + help);
 }

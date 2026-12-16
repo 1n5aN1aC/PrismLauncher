@@ -13,6 +13,9 @@ class AutoJavaWizardPage : public BaseWizardPage {
     explicit AutoJavaWizardPage(QWidget* parent = nullptr);
     ~AutoJavaWizardPage();
 
+    /// Whether the user still has to decide if the launcher may download Java
+    static bool isRequired();
+
     void initializePage() override;
     bool validatePage() override;
     void retranslate() override;

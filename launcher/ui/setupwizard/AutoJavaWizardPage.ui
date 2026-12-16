@@ -17,7 +17,7 @@
    <item>
     <widget class="QLabel" name="label">
      <property name="text">
-      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:14pt; font-weight:600;&quot;&gt;New Feature Alert!&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
+      <string>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;&lt;span style=&quot; font-size:14pt; font-weight:600;&quot;&gt;Java Setup&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</string>
      </property>
      <property name="textFormat">
       <enum>Qt::RichText</enum>
@@ -30,7 +30,7 @@
    <item>
     <widget class="QLabel" name="label_2">
      <property name="text">
-      <string>We've added a feature to automatically download the correct Java version for each version of Minecraft (this can be changed in the Java Settings). Would you like to enable or disable this feature?</string>
+      <string>Minecraft needs Java to run, and different versions of Minecraft need different versions of Java. The launcher can download the correct one from Mojang when you launch an instance for the first time. Otherwise, you have to install Java yourself.&lt;br/&gt;&lt;br/&gt;You can change this at any time in the Java settings.</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -47,7 +47,7 @@
    <item>
     <widget class="QRadioButton" name="defaultSettingsRadioButton">
      <property name="text">
-      <string>Enable Auto-Download</string>
+      <string>Download Java automatically (recommended)</string>
      </property>
      <property name="checked">
       <bool>true</bool>
@@ -60,7 +60,7 @@
    <item>
     <widget class="QRadioButton" name="previousSettingsRadioButton">
      <property name="text">
-      <string>Disable Auto-Download</string>
+      <string>Do not download Java automatically</string>
      </property>
      <property name="checked">
       <bool>false</bool>

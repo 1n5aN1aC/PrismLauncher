@@ -29,6 +29,8 @@ QProcessEnvironment CleanEnviroment();
 QStringList getMinecraftJavaBundle();
 QStringList getPrismJavaBundle();
 
+class MinecraftInstance;
+
 class JavaUtils : public QObject {
     Q_OBJECT
    public:
@@ -43,5 +45,7 @@ class JavaUtils : public QObject {
 #endif
 
     static QString getJavaCheckPath();
+    /// Tells the user which Java an instance needs, and how to get it
+    static QString missingJavaHelp(MinecraftInstance* instance);
     static const QString javaExecutable;
 };
