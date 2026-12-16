@@ -64,6 +64,8 @@ class NetJob : public ConcurrentTask {
     void setAskRetry(bool askRetry);
 
     static uint64_t connectivityFailureCount();
+    /// How often the user declined to retry a failed job. Such failures were seen by the user, and not caused by missing connectivity.
+    static uint64_t declinedRetryCount();
     static QString formatCappedFailedFiles(QStringList failed, qsizetype maxDisplayed = 10);
     static QString formatFailureReason(const QString& reason, qsizetype maxUniqueLines = 10);
 
@@ -85,4 +87,5 @@ class NetJob : public ConcurrentTask {
     int m_try = 1;
     int m_maxTries = 3;
     bool m_askRetry = true;
+    QObject* m_retryDialog = nullptr;  //!< set while waiting for an answer, only used for comparisons
 };

@@ -32,6 +32,7 @@ void TaskStepWrapper::executeTask()
 void TaskStepWrapper::proceed()
 {
     m_connectivityFailuresBefore = NetJob::connectivityFailureCount();
+    m_declinedRetriesBefore = NetJob::declinedRetryCount();
     m_task->start();
 }
 
@@ -44,7 +45,9 @@ void TaskStepWrapper::updateFinished()
         if (m_task->getState() == State::AbortedByUser) {
             m_abortedByUser = true;
         }
-        m_failedDueToConnectivity = !m_abortedByUser && (NetJob::connectivityFailureCount() != m_connectivityFailuresBefore);
+        // The counters also include unrelated downloads, so a declined retry means that connectivity is not (the only) problem here
+        m_failedDueToConnectivity = !m_abortedByUser && NetJob::connectivityFailureCount() != m_connectivityFailuresBefore &&
+                                    NetJob::declinedRetryCount() == m_declinedRetriesBefore;
         QString reason = tr("Failed to prepare instance:\n%1\n\n").arg(m_task->failReason());
         m_task.reset();
         emit logLine(reason, MessageLevel::Fatal);

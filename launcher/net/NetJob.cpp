@@ -73,6 +73,10 @@ auto NetJob::addNetAction(const Net::Request::Ptr& action) -> bool
 
 void NetJob::executeNextSubTask()
 {
+    if (m_retryDialog != nullptr) {
+        // waiting for an answer, it decides how to continue
+        return;
+    }
     // We're finished, check for failures and retry if we can (up to 3 times)
     if (isRunning() && m_queue.isEmpty() && m_doing.isEmpty() && !m_failed.isEmpty() && m_try <= m_maxTries) {
         m_try += 1;
@@ -120,7 +124,10 @@ auto NetJob::abort() -> bool
     m_queue.clear();
 
     if (m_doing.isEmpty()) {
-        // no downloads to abort, NetJob is not running
+        // nothing in flight: either not started yet, between retries, or waiting for an answer to the retry dialog
+        if (isRunning()) {
+            emitAborted();
+        }
         return true;
     }
 
@@ -168,11 +175,17 @@ void NetJob::updateState()
 
 namespace {
 std::atomic<uint64_t> s_connectivityFailureCount{ 0 };
+std::atomic<uint64_t> s_declinedRetryCount{ 0 };
 }
 
 uint64_t NetJob::connectivityFailureCount()
 {
     return s_connectivityFailureCount.load(std::memory_order_relaxed);
+}
+
+uint64_t NetJob::declinedRetryCount()
+{
+    return s_declinedRetryCount.load(std::memory_order_relaxed);
 }
 
 QString NetJob::formatCappedFailedFiles(QStringList failed, qsizetype maxDisplayed)
@@ -237,16 +250,34 @@ void NetJob::emitFailed(QString reason)
             dialog->addFailedRequest(request->url(), request->errorString());
         }
 
-        dialog->open();
-
-        connect(dialog, &QDialog::finished, this, [this](int result) {
+        m_retryDialog = dialog;
+        auto answer = [this, dialog, reason = std::move(reason)](int result) {
+            if (m_retryDialog != dialog) {
+                return;  // already answered
+            }
+            m_retryDialog = nullptr;
+            if (!isRunning()) {
+                return;
+            }
             if (result == QDialog::Accepted) {
                 m_maxTries++;
                 executeNextSubTask();
             } else {
-                emitAborted();
+                // Declining a retry means accepting the failure, it is not an abort: callers rely on failed() to clean up and
+                // to report why the download did not work.
+                s_declinedRetryCount.fetch_add(1, std::memory_order_relaxed);
+                ConcurrentTask::emitFailed(reason);
             }
-        });
+        };
+        connect(dialog, &QDialog::finished, this, answer);
+        // The window that owns the dialog may go away without the dialog ever being finished. Queued, since the receivers of failed()
+        // should not run in the middle of its destruction.
+        connect(dialog, &QObject::destroyed, this, [answer] { answer(QDialog::Rejected); }, Qt::QueuedConnection);
+        // the job can be aborted or destroyed from elsewhere while we are still asking
+        connect(this, &Task::aborted, dialog, &QDialog::close);
+        connect(this, &QObject::destroyed, dialog, &QDialog::close);
+
+        dialog->open();
 
         return;
     }

@@ -70,7 +70,6 @@ void ModrinthCheckUpdate::executeTask()
             auto hashTask = Hashing::createHasher(resource->fileinfo().absoluteFilePath(), ModPlatform::ResourceProvider::MODRINTH);
             connect(hashTask.get(), &Hashing::Hasher::resultsReady, this,
                     [this, resource](const QString& hash) { m_mappings.insert(hash, resource); });
-            connect(hashTask.get(), &Task::failed, this, [this] { emitFailed("Failed to generate hash"); });
             hashingTask->addTask(hashTask);
             startHasing = true;
         } else {
@@ -79,7 +78,9 @@ void ModrinthCheckUpdate::executeTask()
     }
 
     if (startHasing) {
-        connect(hashingTask.get(), &Task::finished, this, &ModrinthCheckUpdate::checkNextLoader);
+        connect(hashingTask.get(), &Task::succeeded, this, &ModrinthCheckUpdate::checkNextLoader);
+        connect(hashingTask.get(), &Task::failed, this, [this] { emitFailed("Failed to generate hash"); });
+        connect(hashingTask.get(), &Task::aborted, this, &ModrinthCheckUpdate::emitAborted);
         m_job = hashingTask;
         hashingTask->start();
     } else {
@@ -116,6 +117,7 @@ void ModrinthCheckUpdate::getUpdateModsForLoader(std::optional<ModLoaderType> lo
     connect(job.get(), &Task::succeeded, this, [this, response, loader] { checkVersionsResponse(response, loader); });
 
     connect(job.get(), &Task::failed, this, &ModrinthCheckUpdate::checkNextLoader);
+    connect(job.get(), &Task::aborted, this, &ModrinthCheckUpdate::emitAborted);
 
     m_job = job;
     job->start();

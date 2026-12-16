@@ -32,7 +32,7 @@ Technic::SingleZipPackInstallTask::SingleZipPackInstallTask(QUrl sourceUrl, QStr
 
 bool Technic::SingleZipPackInstallTask::abort()
 {
-    if (m_abortable) {
+    if (m_abortable && m_filesNetJob) {
         return m_filesNetJob->abort();
     }
     return false;
@@ -53,6 +53,7 @@ void Technic::SingleZipPackInstallTask::executeTask()
     connect(job, &NetJob::progress, this, &Technic::SingleZipPackInstallTask::downloadProgressChanged);
     connect(job, &NetJob::stepProgress, this, &Technic::SingleZipPackInstallTask::propagateStepProgress);
     connect(job, &NetJob::failed, this, &Technic::SingleZipPackInstallTask::downloadFailed);
+    connect(job, &NetJob::aborted, this, &Technic::SingleZipPackInstallTask::downloadAborted);
     m_filesNetJob->start();
 }
 
@@ -79,6 +80,13 @@ void Technic::SingleZipPackInstallTask::downloadFailed(QString reason)
     m_abortable = false;
     m_filesNetJob.reset();
     emitFailed(std::move(reason));
+}
+
+void Technic::SingleZipPackInstallTask::downloadAborted()
+{
+    m_abortable = false;
+    m_filesNetJob.reset();
+    emitAborted();
 }
 
 void Technic::SingleZipPackInstallTask::downloadProgressChanged(qint64 current, qint64 total)

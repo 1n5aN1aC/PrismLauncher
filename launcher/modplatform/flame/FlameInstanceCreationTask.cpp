@@ -88,7 +88,8 @@ bool FlameCreationTask::abort()
         m_modIdResolver->abort();
     }
 
-    return InstanceTask::abort();
+    // usually the aborted() handlers of the jobs above already took care of it
+    return !isRunning() || InstanceTask::abort();
 }
 
 void FlameCreationTask::executeTask()
@@ -678,9 +679,13 @@ void FlameCreationTask::setupDownloadJob()
         }
     }
 
-    connect(m_filesJob.get(), &NetJob::finished, this, [this]() {
+    connect(m_filesJob.get(), &NetJob::succeeded, this, [this]() {
         m_filesJob.reset();
         validateOtherResources();
+    });
+    connect(m_filesJob.get(), &NetJob::aborted, this, [this]() {
+        m_filesJob.reset();
+        emitAborted();
     });
     connect(m_filesJob.get(), &NetJob::failed, this, [this](QString reason) {
         m_filesJob.reset();

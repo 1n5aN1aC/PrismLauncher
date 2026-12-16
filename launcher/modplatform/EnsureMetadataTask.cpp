@@ -128,16 +128,19 @@ void EnsureMetadataTask::executeTask()
             break;
     }
 
-    auto invalidadeLeftover = [this] {
+    auto failLeftover = [this] {
         for (auto resource = m_resources.constBegin(); resource != m_resources.constEnd(); resource++) {
             emitFail(resource.value(), resource.key(), RemoveFromList::No);
         }
         m_resources.clear();
-
-        emitSucceeded();
     };
 
-    connect(versionTask.get(), &Task::finished, this, [this, invalidadeLeftover] {
+    connect(versionTask.get(), &Task::finished, this, [this, failLeftover, versionTask = versionTask.get()] {
+        if (versionTask->getState() == State::AbortedByUser) {
+            emitAborted();
+            return;
+        }
+
         Task::Ptr projectTask;
 
         switch (m_provider) {
@@ -150,18 +153,23 @@ void EnsureMetadataTask::executeTask()
         }
 
         if (!projectTask) {
-            invalidadeLeftover();
+            failLeftover();
+            emitSucceeded();
             return;
         }
 
-        connect(projectTask.get(), &Task::finished, this, [this, invalidadeLeftover, projectTask] {
-            invalidadeLeftover();
-            projectTask->deleteLater();
-            if (m_currentTask) {
-                m_currentTask.reset();
+        connect(projectTask.get(), &Task::finished, this, [this, failLeftover, projectTask] {
+            m_currentTask.reset();
+            failLeftover();
+            if (projectTask->wasSuccessful()) {
+                emitSucceeded();
+            } else if (projectTask->getState() == State::AbortedByUser) {
+                emitAborted();
+            } else {
+                emitFailed(projectTask->failReason());
             }
+            projectTask->deleteLater();
         });
-        connect(projectTask.get(), &Task::failed, this, &EnsureMetadataTask::emitFailed);
 
         m_currentTask = projectTask;
         projectTask->start();

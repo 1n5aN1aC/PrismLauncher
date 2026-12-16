@@ -260,9 +260,12 @@ void AutoInstallJava::downloadJava(Meta::Version::Ptr version, QString javaName)
                     deletePath();
                 }
             });
-            connect(m_current_task.get(), &Task::aborted, this, [deletePath, existedBefore] {
+            connect(m_current_task.get(), &Task::aborted, this, [this, deletePath, existedBefore] {
                 if (!existedBefore) {
                     deletePath();
+                }
+                if (isRunning()) {
+                    emitAborted();
                 }
             });
             connect(m_current_task.get(), &Task::succeeded, this, [this, name = java->m_name, hash = java->checksumHash] {
@@ -324,7 +327,10 @@ bool AutoInstallJava::abort()
 {
     if (m_current_task && m_current_task->canAbort()) {
         auto status = m_current_task->abort();
-        emitAborted();
+        // the aborted() handler of the task may already have finished this step
+        if (isRunning()) {
+            emitAborted();
+        }
         return status;
     }
     return Task::abort();

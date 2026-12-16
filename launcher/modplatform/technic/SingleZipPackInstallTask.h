@@ -42,6 +42,7 @@ class SingleZipPackInstallTask : public InstanceTask {
    private slots:
     void downloadSucceeded();
     void downloadFailed(QString reason);
+    void downloadAborted();
     void downloadProgressChanged(qint64 current, qint64 total);
     void extractFinished();
     void extractAborted();

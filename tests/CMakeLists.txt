@@ -63,6 +63,14 @@ foreach(test ${TEST_NAMES})
     endif()
 endforeach()
 
+# Tests that need a fully initialized Application. They run in their own process, offscreen, with a temporary data directory.
+add_executable(LauncherIntegrationTests integration/OfflineIntegration_test.cpp integration/TestServer.h)
+target_link_libraries(LauncherIntegrationTests PRIVATE Launcher_logic Qt${QT_VERSION_MAJOR}::Test)
+ecm_mark_as_test(LauncherIntegrationTests)
+target_compile_definitions(LauncherIntegrationTests PRIVATE QT_FORCE_ASSERTS)
+add_test(NAME OfflineIntegration COMMAND LauncherIntegrationTests)
+set_tests_properties(OfflineIntegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+
 #[[
 # TODO(@getchoo): Use this when we can use CMake 4.4 as our minimum version....one day
 discover_tests(

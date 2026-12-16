@@ -46,4 +46,5 @@ class TaskStepWrapper : public LaunchStep {
     bool m_abortedByUser = false;
     bool m_failedDueToConnectivity = false;
     uint64_t m_connectivityFailuresBefore = 0;
+    uint64_t m_declinedRetriesBefore = 0;
 };
