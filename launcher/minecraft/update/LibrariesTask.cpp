@@ -28,7 +28,7 @@ void LibrariesTask::executeTask()
     auto processArtifactPool = [this, inst, metacache](const QList<LibraryPtr>& pool, QStringList& errors, const QString& localPath) {
         for (auto lib : pool) {
             if (!lib) {
-                emitFailed(tr("Null jar is specified in the metadata, aborting."));
+                emitFailed(tr("Invalid library entry in instance metadata (missing library definition)."));
                 return false;
             }
             auto dls = lib->getDownloads(inst->runtimeContext(), metacache, errors, localPath);
@@ -48,15 +48,21 @@ void LibrariesTask::executeTask()
         libArtifactPool.append(agent.library);
     }
     libArtifactPool.append(profile->getMainJar());
-    processArtifactPool(libArtifactPool, failedLocalLibraries, inst->getLocalLibraryPath());
+    if (!processArtifactPool(libArtifactPool, failedLocalLibraries, inst->getLocalLibraryPath())) {
+        downloadJob.reset();
+        return;
+    }
 
     QStringList failedLocalJarMods;
-    processArtifactPool(profile->getJarMods(), failedLocalJarMods, inst->jarModsDir());
+    if (!processArtifactPool(profile->getJarMods(), failedLocalJarMods, inst->jarModsDir())) {
+        downloadJob.reset();
+        return;
+    }
 
     if (!failedLocalJarMods.empty() || !failedLocalLibraries.empty()) {
         downloadJob.reset();
         QString failed_all = (failedLocalLibraries + failedLocalJarMods).join("\n");
-        emitFailed(tr("Some artifacts marked as 'local' are missing their files:\n%1\n\nYou need to either add the files, or removed the "
+        emitFailed(tr("Some artifacts marked as 'local' are missing their files:\n%1\n\nYou need to either add the files, or remove the "
                       "packages that require them.\nYou'll have to correct this problem manually.")
                        .arg(failed_all));
         return;
@@ -78,7 +84,14 @@ bool LibrariesTask::canAbort() const
 
 void LibrariesTask::jarlibFailed(QString reason)
 {
-    emitFailed(tr("Game update failed: it was impossible to fetch the required libraries.\nReason:\n%1").arg(reason));
+    const QStringList failed = downloadJob ? downloadJob->getFailedFiles() : QStringList{};
+    const QString formattedReason = NetJob::formatFailureReason(reason);
+    if (failed.isEmpty()) {
+        emitFailed(tr("Failed to download required libraries.\n\nReason:\n%1").arg(formattedReason));
+        return;
+    }
+    emitFailed(tr("Failed to download required libraries:\n%1\n\nReason:\n%2")
+                   .arg(NetJob::formatCappedFailedFiles(failed), formattedReason));
 }
 
 bool LibrariesTask::abort()

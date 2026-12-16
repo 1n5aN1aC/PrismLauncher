@@ -175,6 +175,39 @@ uint64_t NetJob::connectivityFailureCount()
     return s_connectivityFailureCount.load(std::memory_order_relaxed);
 }
 
+QString NetJob::formatCappedFailedFiles(QStringList failed, qsizetype maxDisplayed)
+{
+    failed.sort();
+    QStringList displayed = failed.mid(0, maxDisplayed);
+    if (failed.size() > maxDisplayed) {
+        displayed.append(tr("... and %n more file(s)", nullptr, static_cast<int>(failed.size() - maxDisplayed)));
+    }
+    return displayed.join('\n');
+}
+
+QString NetJob::formatFailureReason(const QString& reason, qsizetype maxUniqueLines)
+{
+    const QStringList lines = reason.split('\n', Qt::SkipEmptyParts);
+    QStringList unique;
+    QSet<QString> seen;
+    qsizetype extraCount = 0;
+    for (const QString& line : lines) {
+        if (seen.contains(line)) {
+            continue;
+        }
+        seen.insert(line);
+        if (unique.size() < maxUniqueLines) {
+            unique.append(line);
+        } else {
+            extraCount++;
+        }
+    }
+    if (extraCount > 0) {
+        unique.append(tr("... and %n more error(s)", nullptr, static_cast<int>(extraCount)));
+    }
+    return unique.join('\n');
+}
+
 bool NetJob::isOnline()
 {
     return std::ranges::any_of(getFailedActions(), [](const auto& job) {

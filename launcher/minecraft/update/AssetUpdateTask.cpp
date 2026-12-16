@@ -1,6 +1,7 @@
 #include "AssetUpdateTask.h"
 
 #include "BuildConfig.h"
+#include "FileSystem.h"
 #include "launch/LaunchStep.h"
 #include "minecraft/AssetsUtils.h"
 #include "minecraft/MinecraftInstance.h"
@@ -66,8 +67,13 @@ void AssetUpdateTask::assetIndexFinished()
     if (!AssetsUtils::loadAssetsIndexJson(assets->id, asset_fname, index)) {
         auto metacache = APPLICATION->metacache();
         auto entry = metacache->resolveEntry("asset_indexes", assets->id + ".json");
+        FS::deletePath(entry->getFullPath());
+        entry->setETag({});
+        entry->setRemoteChangedTimestamp({});
         metacache->evictEntry(entry);
-        emitFailed(tr("Failed to read the assets index!"));
+        emitFailed(
+            tr("Failed to read the assets index (%1). The cached index may be corrupted and has been cleared; please try launching again.")
+                .arg(assets->id));
         return;
     }
 
@@ -99,7 +105,14 @@ void AssetUpdateTask::assetIndexFailed(QString reason)
 
 void AssetUpdateTask::assetsFailed(QString reason)
 {
-    emitFailed(tr("Failed to download assets:\n%1").arg(reason));
+    const QStringList failed = downloadJob ? downloadJob->getFailedFiles() : QStringList{};
+    const QString formattedReason = NetJob::formatFailureReason(reason);
+    if (failed.isEmpty()) {
+        emitFailed(tr("Failed to download game assets:\n%1").arg(formattedReason));
+        return;
+    }
+    emitFailed(tr("Failed to download %n game asset(s):\n%1\n\nReason:\n%2", nullptr, static_cast<int>(failed.size()))
+                   .arg(NetJob::formatCappedFailedFiles(failed), formattedReason));
 }
 
 bool AssetUpdateTask::abort()
