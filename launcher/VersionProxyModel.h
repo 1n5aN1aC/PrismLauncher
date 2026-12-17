@@ -34,6 +34,7 @@ class VersionProxyModel : public QAbstractProxyModel {
     QModelIndex getRecommended() const;
     QModelIndex getVersion(const QString& version) const;
     void setCurrentVersion(const QString& version);
+    void setParentVersion(const QString& parentVersion);
    private slots:
 
     void sourceDataChanged(const QModelIndex& source_top_left, const QModelIndex& source_bottom_right);
@@ -56,4 +57,5 @@ class VersionProxyModel : public QAbstractProxyModel {
     bool hasRecommended = false;
     bool hasLatest = false;
     QString m_currentVersion;
+    QString m_parentVersion;
 };

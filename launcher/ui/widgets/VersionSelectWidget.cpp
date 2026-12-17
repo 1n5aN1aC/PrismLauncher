@@ -229,11 +229,17 @@ void VersionSelectWidget::setFuzzyFilter(BaseVersionList::ModelRoles role, QStri
 
 void VersionSelectWidget::setExactFilter(BaseVersionList::ModelRoles role, QString filter)
 {
+    if (role == BaseVersionList::ParentVersionRole) {
+        m_proxyModel->setParentVersion(filter);
+    }
     m_proxyModel->setFilter(role, Filters::equals(filter));
 }
 
 void VersionSelectWidget::setExactIfPresentFilter(BaseVersionList::ModelRoles role, QString filter)
 {
+    if (role == BaseVersionList::ParentVersionRole) {
+        m_proxyModel->setParentVersion(filter);
+    }
     m_proxyModel->setFilter(role, Filters::equalsOrEmpty(filter));
 }
 

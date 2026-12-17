@@ -295,9 +295,9 @@ void OfflineCacheTask::runNextTarget()
         res.succeeded = seqPtr->wasSuccessful();
         if (res.succeeded) {
             if (target.loaderUid.isEmpty()) {
-                OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), target.mcVersion);
+                OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), target.mcVersion, {}, m_downloadJava);
             } else {
-                OfflineCacheUtils::markVersionCached(target.loaderUid, target.loaderVersion);
+                OfflineCacheUtils::markVersionCached(target.loaderUid, target.loaderVersion, target.mcVersion, m_downloadJava);
             }
         } else {
             res.error = seqPtr->failReason();

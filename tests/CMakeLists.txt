@@ -21,6 +21,7 @@ set(TEST_SOURCES
     Packwiz_test.cpp
     Index_test.cpp
     Version_test.cpp
+    OfflineCacheUtils_test.cpp
     ModrinthUrl_test.cpp
     MetaComponentParse_test.cpp
     CatPack_test.cpp

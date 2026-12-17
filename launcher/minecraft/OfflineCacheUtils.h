@@ -21,13 +21,26 @@
 
 namespace OfflineCacheUtils {
 
-//! Returns true if (uid, version) was successfully cached for offline use and its metadata file exists.
-bool isVersionCached(const QString& uid, const QString& version);
+enum class CacheStatus {
+    NotCached,
+    CachedNoJava,
+    Cached,
+};
 
-//! Records (uid, version) as successfully cached for offline use.
-void markVersionCached(const QString& uid, const QString& version);
+//! Returns the offline cache status for (uid, version), optionally scoped to mcVersion for loaders.
+//! Results are verified once and cached in memory so repeated UI repaints do not hit disk.
+CacheStatus versionCacheStatus(const QString& uid, const QString& version, const QString& mcVersion = {});
+
+//! Returns true if (uid, version) is cached for offline use (with or without Java).
+bool isVersionCached(const QString& uid, const QString& version, const QString& mcVersion = {});
+
+//! Records (uid, version) as successfully cached for offline use, storing metadata hash and whether Java was included.
+void markVersionCached(const QString& uid, const QString& version, const QString& mcVersion = {}, bool hasJava = false);
 
 //! Clears all offline-cached markers (e.g., when clearing metadata cache).
 void clearMarkers();
+
+//! Clears the in-memory verification cache so marked versions are re-checked on next query.
+void invalidateVerificationCache();
 
 }  // namespace OfflineCacheUtils

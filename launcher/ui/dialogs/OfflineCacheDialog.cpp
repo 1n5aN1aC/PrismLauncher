@@ -38,6 +38,7 @@
 
 OfflineCacheDialog::OfflineCacheDialog(QWidget* parent) : QDialog(parent)
 {
+    OfflineCacheUtils::invalidateVerificationCache();
     setWindowTitle(tr("Download Versions for Offline Use"));
     resize(620, 560);
 
@@ -164,6 +165,7 @@ bool OfflineCacheDialog::downloadJava() const
 
 void OfflineCacheDialog::onVersionListLoaded()
 {
+    OfflineCacheUtils::invalidateVerificationCache();
     m_loadingBar->hide();
     populateVersions();
 }
@@ -212,12 +214,18 @@ void OfflineCacheDialog::populateVersions()
             continue;
         }
 
-        const bool cached = OfflineCacheUtils::isVersionCached(QStringLiteral("net.minecraft"), id);
+        const auto cacheStatus = OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), id);
         auto* item = new QTreeWidgetItem(m_versionTree);
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(0, m_checkedVersions.contains(id) ? Qt::Checked : Qt::Unchecked);
         item->setData(0, Qt::UserRole, id);
-        item->setText(0, cached ? tr("%1 (cached)").arg(id) : id);
+        if (cacheStatus == OfflineCacheUtils::CacheStatus::Cached) {
+            item->setText(0, tr("%1 (cached)").arg(id));
+        } else if (cacheStatus == OfflineCacheUtils::CacheStatus::CachedNoJava) {
+            item->setText(0, tr("%1 (cached, no Java)").arg(id));
+        } else {
+            item->setText(0, id);
+        }
         item->setText(1, ver->time().date().toString(Qt::ISODate));
         item->setText(2, type);
     }

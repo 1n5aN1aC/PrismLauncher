@@ -164,16 +164,24 @@ QVariant VersionProxyModel::data(const QModelIndex& index, int role) const
                 case Name: {
                     QString version = sourceModel()->data(parentIndex, BaseVersionList::VersionRole).toString();
                     QString uid = sourceModel()->data(parentIndex, Meta::VersionList::UidRole).toString();
+                    QString mcVersion = sourceModel()->data(parentIndex, BaseVersionList::ParentVersionRole).toString();
+                    if (mcVersion.isEmpty()) {
+                        mcVersion = m_parentVersion;
+                    }
                     const bool isInstalled = (version == m_currentVersion);
-                    const bool isCached = !uid.isEmpty() && OfflineCacheUtils::isVersionCached(uid, version);
+                    const auto cacheStatus = !uid.isEmpty()
+                                                 ? OfflineCacheUtils::versionCacheStatus(uid, version, mcVersion)
+                                                 : OfflineCacheUtils::CacheStatus::NotCached;
+                    const bool isCached = (cacheStatus != OfflineCacheUtils::CacheStatus::NotCached);
+                    const bool noJava = (cacheStatus == OfflineCacheUtils::CacheStatus::CachedNoJava);
                     if (isInstalled && isCached) {
-                        return tr("%1 (installed, cached)").arg(version);
+                        return noJava ? tr("%1 (installed, cached, no Java)").arg(version) : tr("%1 (installed, cached)").arg(version);
                     }
                     if (isInstalled) {
                         return tr("%1 (installed)").arg(version);
                     }
                     if (isCached) {
-                        return tr("%1 (cached)").arg(version);
+                        return noJava ? tr("%1 (cached, no Java)").arg(version) : tr("%1 (cached)").arg(version);
                     }
                     return version;
                 }
@@ -386,6 +394,7 @@ void VersionProxyModel::clearFilters()
 {
     m_filters.clear();
     m_search.clear();
+    m_parentVersion.clear();
     filterModel->filterChanged();
 }
 
@@ -413,6 +422,7 @@ const QString& VersionProxyModel::search() const
 
 void VersionProxyModel::sourceAboutToBeReset()
 {
+    OfflineCacheUtils::invalidateVerificationCache();
     beginResetModel();
 }
 
@@ -446,6 +456,11 @@ void VersionProxyModel::sourceRowsRemoved([[maybe_unused]] const QModelIndex& pa
 void VersionProxyModel::setCurrentVersion(const QString& version)
 {
     m_currentVersion = version;
+}
+
+void VersionProxyModel::setParentVersion(const QString& parentVersion)
+{
+    m_parentVersion = parentVersion;
 }
 
 #include "VersionProxyModel.moc"
