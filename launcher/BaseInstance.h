@@ -199,7 +199,8 @@ class BaseInstance : public QObject {
     virtual QList<Task::Ptr> createUpdateTask() = 0;
 
     /// returns a valid launcher (task container)
-    virtual LaunchTask* createLaunchTask(AuthSessionPtr account, MinecraftTarget::Ptr targetToJoin) = 0;
+    /// @param runPreLoadCommand false if the pre-load command has already been run for this launch
+    virtual LaunchTask* createLaunchTask(AuthSessionPtr account, MinecraftTarget::Ptr targetToJoin, bool runPreLoadCommand) = 0;
 
     /// returns the current launch task (if any)
     LaunchTask* getLaunchTask();

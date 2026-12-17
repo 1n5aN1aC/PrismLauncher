@@ -1163,7 +1163,7 @@ QList<Task::Ptr> MinecraftInstance::createDownloadTasks()
     return tasks;
 }
 
-LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, MinecraftTarget::Ptr targetToJoin)
+LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, MinecraftTarget::Ptr targetToJoin, bool runPreLoadCommand)
 {
     updateRuntimeContext();
     auto process = LaunchTask::create(this);
@@ -1202,7 +1202,7 @@ LaunchTask* MinecraftInstance::createLaunchTask(AuthSessionPtr session, Minecraf
     }
 
     // run pre-load command if that's needed, before the metadata is loaded
-    if (!getPreLoadCommand().isEmpty()) {
+    if (runPreLoadCommand && !getPreLoadCommand().isEmpty()) {
         auto step = makeShared<LaunchCommand>(pptr, getPreLoadCommand(), tr("Pre-Load"));
         step->setWorkingDirectory(gameRoot());
         process->appendStep(step);

@@ -404,7 +404,8 @@ void LaunchController::launchInstance()
         return;
     }
 
-    m_launcher = m_instance->createLaunchTask(m_session, m_targetToJoin);
+    // Only steps after the pre-load command can lead to a second attempt, so it has already succeeded by then
+    m_launcher = m_instance->createLaunchTask(m_session, m_targetToJoin, !m_retriedOffline);
     if (!m_launcher) {
         emitFailed(tr("Failed to initialize the launch process for this instance."));
         return;

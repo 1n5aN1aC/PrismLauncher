@@ -1654,6 +1654,9 @@ public class Installer {
         instance->settings()->set("OverrideJavaLocation", true);
         instance->settings()->set("JavaPath", m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable));
         instance->settings()->set("IgnoreJavaCompatibility", true);
+        instance->settings()->set("OverrideCommands", true);
+        instance->settings()->set("PreLoadCommand",
+                                  QString("\"%1\" -version").arg(m_runtimeSource.filePath("image/bin/" + JavaUtils::javaExecutable)));
         if (noConnection || problem == Problem::Refused) {
             // the test server is also the proxy, and would answer
             APPLICATION->updateProxySettings("None", "", 0, "", "");
@@ -1713,6 +1716,8 @@ public class Installer {
         QCOMPARE(answer.titles.count("Launch offline?"), asks ? 1 : 0);
         QVERIFY2(logs.value(0).contains(microsoft ? "in online mode" : "in offline-account mode"), qPrintable(logs.join("=====\n")));
         QCOMPARE(logs.size(), launchesOffline ? 2 : 1);
+        QVERIFY2(logs.first().contains("Pre-Load command ran successfully"), qPrintable(logs.first()));
+        QCOMPARE(logs.join('\n').count("Running Pre-Load command"), 1);
         const bool failsOnMetadata = problem == Problem::MetadataNoConnection || problem == Problem::UnrelatedNoConnection;
         QCOMPARE(logs.first().contains("test.unknown"), failsOnMetadata);
         if (launchesOffline) {
