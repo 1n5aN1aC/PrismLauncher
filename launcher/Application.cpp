@@ -1461,15 +1461,8 @@ void Application::messageReceived(const QByteArray& message)
     auto& command = received.command;
 
     if (status() != Initialized) {
-        bool isLoginAtempt = false;
-        if (command == "import") {
-            QString url = received.args["url"];
-            isLoginAtempt = !url.isEmpty() && normalizeImportUrl(url).scheme() == BuildConfig.LAUNCHER_APP_BINARY_NAME;
-        }
-        if (!isLoginAtempt) {
-            qDebug() << "Received message" << message << "while still initializing. It will be ignored.";
-            return;
-        }
+        qDebug() << "Received message" << message << "while still initializing. It will be ignored.";
+        return;
     }
 
     if (command == "activate") {

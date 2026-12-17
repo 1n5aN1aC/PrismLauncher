@@ -202,8 +202,6 @@ class Application : public QApplication {
     void globalSettingsApplied();
     int currentCatChanged(int index);
 
-    void oauthReplyRecieved(QVariantMap);
-
 #ifdef Q_OS_MACOS
     void clickedOnDock();
 #endif
