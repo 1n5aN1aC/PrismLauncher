@@ -56,7 +56,10 @@ QStringList missingLibraryFiles(MinecraftInstance* instance)
 
     files.removeDuplicates();
     // local libraries and jar mods can be folders
-    files.removeIf([](const QString& file) { return QFileInfo::exists(file); });
+    files.removeIf([](const QString& file) {
+        const QFileInfo info(file);
+        return info.exists() && (!info.isFile() || info.size() > 0);
+    });
     return files;
 }
 
@@ -79,8 +82,19 @@ AssetsState checkAssets(MinecraftInstance* instance)
         copies = AssetsUtils::getAssetsDir(assets->id, instance->resourcesDir()).absolutePath();
     }
     for (auto object = index.objects.cbegin(); object != index.objects.cend(); ++object) {
-        if (!copies.isEmpty() && QFileInfo(FS::PathCombine(copies, object.key())).isFile()) {
-            continue;
+        if (!copies.isEmpty()) {
+            const QFileInfo copy(FS::PathCombine(copies, object.key()));
+            if (index.isVirtual && copy.exists()) {
+                // launch only creates missing copies, it does not replace bad ones
+                if (!copy.isFile() || copy.size() != object->size) {
+                    state.missing.append(object.key());
+                }
+                continue;
+            }
+            if (!index.isVirtual && copy.isFile()) {
+                // mapToResources copies live in the instance's resources folder and may be edited by the user
+                continue;
+            }
         }
         const QFileInfo file(object->getLocalPath());
         if (!file.isFile() || file.size() != object->size) {

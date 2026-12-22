@@ -188,6 +188,11 @@ bool verifyLibrariesForProfile(const QList<VersionFilePtr>& files, const Runtime
         }
     };
     addMavenLibs(profile.getMavenFiles());
+    for (const auto& agent : profile.getAgents()) {
+        if (agent.library) {
+            addMavenLibs({ agent.library });
+        }
+    }
 
     toCheck.removeDuplicates();
     for (const QString& path : toCheck) {
