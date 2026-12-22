@@ -11,6 +11,8 @@
 #include "Application.h"
 
 #include "net/ApiRequest.h"
+#include <QCryptographicHash>
+#include <QFile>
 
 AssetUpdateTask::AssetUpdateTask(MinecraftInstance* inst)
 {
@@ -33,7 +35,8 @@ void AssetUpdateTask::executeTask()
     entry->setStale(true);
     auto hexSha1 = assets->sha1.toLatin1();
     qDebug() << "Asset index SHA1:" << hexSha1;
-    auto dl = Net::ApiRequest::makeCached(indexUrl, entry);
+    auto dl = Net::ApiRequest::makeCached(
+        indexUrl, entry, m_allowOfflineIndex ? Net::Request::Option::AcceptLocalFiles : Net::Request::Option::NoOptions);
     dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, assets->sha1));
     job->addNetAction(dl);
 
@@ -64,6 +67,16 @@ void AssetUpdateTask::assetIndexFinished()
     auto assets = profile->getMinecraftAssets();
 
     QString asset_fname = "assets/indexes/" + assets->id + ".json";
+    if (m_allowOfflineIndex && !assets->sha1.isEmpty()) {
+        QFile indexFile(asset_fname);
+        if (indexFile.open(QIODevice::ReadOnly)) {
+            const QString actualSha1 = QString::fromLatin1(QCryptographicHash::hash(indexFile.readAll(), QCryptographicHash::Sha1).toHex());
+            if (actualSha1.compare(assets->sha1, Qt::CaseInsensitive) != 0) {
+                qWarning() << "Asset index" << assets->id << "SHA-1 mismatch (expected" << assets->sha1 << "got" << actualSha1
+                           << "); using cached file.";
+            }
+        }
+    }
     // FIXME: this looks like a job for a generic validator based on json schema?
     if (!AssetsUtils::loadAssetsIndexJson(assets->id, asset_fname, index)) {
         auto metacache = APPLICATION->metacache();

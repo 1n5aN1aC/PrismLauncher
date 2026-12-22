@@ -39,6 +39,8 @@
 #include <QFutureWatcher>
 #include <QUrl>
 #include "InstanceTask.h"
+#include "minecraft/MinecraftInstance.h"
+#include <memory>
 
 class InstanceImportTask : public InstanceTask {
     Q_OBJECT
@@ -81,4 +83,5 @@ class InstanceImportTask : public InstanceTask {
 
     // FIXME: nuke
     QWidget* m_parent;
+    std::unique_ptr<MinecraftInstance> m_instance;
 };

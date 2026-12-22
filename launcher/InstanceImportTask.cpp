@@ -74,6 +74,8 @@ bool InstanceImportTask::abort()
     bool wasAborted = false;
     if (m_task) {
         wasAborted = m_task->abort();
+    } else {
+        wasAborted = InstanceTask::abort();
     }
     return wasAborted;
 }
@@ -213,6 +215,7 @@ void InstanceImportTask::processZipPack()
 
 void InstanceImportTask::extractFinished()
 {
+    m_task.reset();
     setAbortable(false);
 
     qDebug() << "Fixing permissions for extracted pack files...";
@@ -344,7 +347,11 @@ void InstanceImportTask::processFlame()
 void InstanceImportTask::processTechnic()
 {
     shared_qobject_ptr<Technic::TechnicPackProcessor> packProcessor{ new Technic::TechnicPackProcessor };
-    connect(packProcessor.get(), &Technic::TechnicPackProcessor::succeeded, this, &InstanceImportTask::emitSucceeded);
+    connect(packProcessor.get(), &Technic::TechnicPackProcessor::succeeded, this, [this] {
+        auto instanceSettings = std::make_unique<INISettingsObject>(FS::PathCombine(m_stagingPath, "instance.cfg"));
+        m_instance = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+        downloadFiles(m_instance.get());
+    });
     connect(packProcessor.get(), &Technic::TechnicPackProcessor::failed, this, &InstanceImportTask::emitFailed);
     packProcessor->run(m_globalSettings, name(), m_instIcon, m_stagingPath);
 }
@@ -353,25 +360,36 @@ void InstanceImportTask::processMultiMC()
 {
     QString configPath = FS::PathCombine(m_stagingPath, "instance.cfg");
     auto instanceSettings = std::make_unique<INISettingsObject>(configPath);
+    const bool hasComponentsFile = QFileInfo::exists(FS::PathCombine(m_stagingPath, "mmc-pack.json"));
 
-    NullInstance instance(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    std::unique_ptr<BaseInstance> instPtr;
+    if (hasComponentsFile) {
+        m_instance = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    } else {
+        instPtr = std::make_unique<NullInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    }
+    BaseInstance* inst = m_instance ? static_cast<BaseInstance*>(m_instance.get()) : instPtr.get();
 
     // reset time played on import... because packs.
-    instance.resetTimePlayed();
+    inst->resetTimePlayed();
 
     // UUID is carried over on export, but this is a distinct instance, so give it its own
-    instance.regenerateUuid();
+    inst->regenerateUuid();
 
     // set a new nice name
-    instance.setName(name());
+    inst->setName(name());
 
     // if the icon was specified by user, use that. otherwise pull icon from the pack
     if (m_instIcon != "default") {
-        instance.setIconKey(m_instIcon);
+        inst->setIconKey(m_instIcon);
     } else {
-        m_instIcon = instance.iconKey();
+        m_instIcon = inst->iconKey();
 
-        installIcon(instance.instanceRoot(), m_instIcon);
+        installIcon(inst->instanceRoot(), m_instIcon);
+    }
+    if (m_instance) {
+        downloadFiles(m_instance.get());
+        return;
     }
     emitSucceeded();
 }

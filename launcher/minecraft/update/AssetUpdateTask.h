@@ -10,6 +10,7 @@ class AssetUpdateTask : public Task {
     virtual ~AssetUpdateTask() = default;
 
     void setAskRetry(bool askRetry) { m_askRetry = askRetry; }
+    void setAllowOfflineIndex(bool allow) { m_allowOfflineIndex = allow; }
 
     void executeTask() override;
 
@@ -31,4 +32,5 @@ class AssetUpdateTask : public Task {
     MinecraftInstance* m_inst;
     NetJob::Ptr downloadJob;
     bool m_askRetry = true;
+    bool m_allowOfflineIndex = true;
 };

@@ -17,12 +17,14 @@
 
 #include "InstanceTask.h"
 #include "archive/ArchiveReader.h"
+#include "minecraft/MinecraftInstance.h"
 #include "net/NetJob.h"
 
 #include <QFutureWatcher>
 #include <QStringList>
 #include <QUrl>
 
+#include <memory>
 #include <optional>
 
 namespace Technic {
@@ -57,6 +59,7 @@ class SingleZipPackInstallTask : public InstanceTask {
     std::unique_ptr<MMCZip::ArchiveReader> m_packZip;
     QFuture<Result<QStringList>> m_extractFuture;
     QFutureWatcher<Result<QStringList>> m_extractFutureWatcher;
+    std::unique_ptr<MinecraftInstance> m_instance;
 };
 
 }  // namespace Technic

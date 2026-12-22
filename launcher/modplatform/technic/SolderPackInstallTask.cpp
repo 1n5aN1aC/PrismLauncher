@@ -46,6 +46,7 @@
 #include "TechnicPackProcessor.h"
 #include "net/ApiRequest.h"
 #include "net/ChecksumValidator.h"
+#include "settings/INISettingsObject.h"
 
 Technic::SolderPackInstallTask::SolderPackInstallTask(QNetworkAccessManager* network,
                                                       const QUrl& solderUrl,
@@ -57,8 +58,11 @@ Technic::SolderPackInstallTask::SolderPackInstallTask(QNetworkAccessManager* net
 
 bool Technic::SolderPackInstallTask::abort()
 {
-    if (m_abortable) {
+    if (m_abortable && m_filesNetJob) {
         return m_filesNetJob->abort();
+    }
+    if (m_gameFilesTask) {
+        return InstanceTask::abort();
     }
     return false;
 }
@@ -195,7 +199,11 @@ void Technic::SolderPackInstallTask::extractFinished()
     }
 
     auto packProcessor = makeShared<Technic::TechnicPackProcessor>();
-    connect(packProcessor.get(), &Technic::TechnicPackProcessor::succeeded, this, &Technic::SolderPackInstallTask::emitSucceeded);
+    connect(packProcessor.get(), &Technic::TechnicPackProcessor::succeeded, this, [this] {
+        auto instanceSettings = std::make_unique<INISettingsObject>(FS::PathCombine(m_stagingPath, "instance.cfg"));
+        m_instance = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+        downloadFiles(m_instance.get());
+    });
     connect(packProcessor.get(), &Technic::TechnicPackProcessor::failed, this, &Technic::SolderPackInstallTask::emitFailed);
     packProcessor->run(m_globalSettings, name(), m_instIcon, m_stagingPath, m_minecraftVersion, true);
 }

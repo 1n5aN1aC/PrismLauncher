@@ -1101,6 +1101,9 @@ bool PackProfile::updateLatestMinecraft(bool onlyRelease)
 {
     const QString uid = "net.minecraft";
     auto patch = getComponent(uid);
+    if (!patch) {
+        return false;
+    }
     auto oldVersion = patch->getVersion();
     patch->waitLoadMeta();  // make sure we have latest versions
     auto list = patch->getVersionList();

@@ -130,7 +130,13 @@ void InstanceCopyTask::copyFinished()
     // FIXME: shouldn't this be able to report errors?
     auto instanceSettings = std::make_unique<INISettingsObject>(FS::PathCombine(m_stagingPath, "instance.cfg"));
 
-    BaseInstance* inst(new NullInstance(m_globalSettings, std::move(instanceSettings), m_stagingPath));
+    std::unique_ptr<BaseInstance> instPtr;
+    if (!m_useLinks && dynamic_cast<MinecraftInstance*>(m_origInstance) != nullptr) {
+        m_instance = std::make_unique<MinecraftInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    } else {
+        instPtr = std::make_unique<NullInstance>(m_globalSettings, std::move(instanceSettings), m_stagingPath);
+    }
+    BaseInstance* inst = m_instance ? static_cast<BaseInstance*>(m_instance.get()) : instPtr.get();
     inst->setName(name());
     inst->setIconKey(m_instIcon);
     inst->regenerateUuid();
@@ -167,6 +173,11 @@ void InstanceCopyTask::copyFinished()
         }
     }
 
+    if (m_instance) {
+        downloadFiles(m_instance.get());
+        return;
+    }
+
     emitSucceeded();
 }
 
@@ -183,5 +194,5 @@ bool InstanceCopyTask::abort()
         // immediately.
         return true;
     }
-    return false;
+    return InstanceTask::abort();
 }

@@ -3,11 +3,13 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QUrl>
+#include <memory>
 #include "BaseInstance.h"
 #include "BaseVersion.h"
 #include "Filter.h"
 #include "InstanceCopyPrefs.h"
 #include "InstanceTask.h"
+#include "minecraft/MinecraftInstance.h"
 #include "net/NetJob.h"
 #include "settings/SettingsObject.h"
 #include "tasks/Task.h"
@@ -36,4 +38,5 @@ class InstanceCopyTask : public InstanceTask {
     bool m_copySaves = false;
     bool m_linkRecursively = false;
     bool m_useClone = false;
+    std::unique_ptr<MinecraftInstance> m_instance;
 };

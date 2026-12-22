@@ -292,6 +292,7 @@ void OfflineCacheTask::runNextTarget()
     if (!m_vanillaAssetsOk.contains(target.mcVersion)) {
         auto assetTask = makeShared<AssetUpdateTask>(m_currentInstance.get());
         assetTask->setAskRetry(false);
+        assetTask->setAllowOfflineIndex(false);
         const QString mcVer = target.mcVersion;
         connect(assetTask.get(), &Task::succeeded, this, [this, mcVer] { m_vanillaAssetsOk.insert(mcVer); });
         seq->addTask(assetTask);

@@ -36,10 +36,12 @@
 #pragma once
 
 #include <InstanceTask.h>
+#include <minecraft/MinecraftInstance.h>
 #include <net/NetJob.h>
 #include <tasks/Task.h>
 
 #include <QUrl>
+#include <memory>
 
 namespace Technic {
 class SolderPackInstallTask : public InstanceTask {
@@ -81,5 +83,6 @@ class SolderPackInstallTask : public InstanceTask {
     int m_modCount = 0;
     QFuture<Result<>> m_extractFuture;
     QFutureWatcher<Result<>> m_extractFutureWatcher;
+    std::unique_ptr<MinecraftInstance> m_instance;
 };
 }  // namespace Technic
