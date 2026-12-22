@@ -580,25 +580,6 @@
         </widget>
        </item>
        <item>
-        <widget class="QGroupBox" name="instanceBox">
-         <property name="title">
-          <string>Instance Creation</string>
-         </property>
-         <layout class="QVBoxLayout" name="verticalLayout_3">
-          <item>
-           <widget class="QCheckBox" name="downloadGameFilesBtn">
-            <property name="toolTip">
-             <string>Downloads required game files while creating the instance. Disable this to skip the initial download and fetch files when the instance is launched instead.</string>
-            </property>
-            <property name="text">
-             <string>Download game files during instance creation</string>
-            </property>
-           </widget>
-          </item>
-         </layout>
-        </widget>
-       </item>
-       <item>
         <widget class="QGroupBox" name="groupBox_2">
          <property name="title">
           <string>Console</string>
@@ -841,7 +822,6 @@
   <tabstop>dependenciesEnableBtn</tabstop>
   <tabstop>showModIncompatCheckBox</tabstop>
   <tabstop>modpackUpdatePromptBtn</tabstop>
-  <tabstop>downloadGameFilesBtn</tabstop>
   <tabstop>lineLimitSpinBox</tabstop>
   <tabstop>checkStopLogging</tabstop>
   <tabstop>numberOfConcurrentTasksSpinBox</tabstop>
