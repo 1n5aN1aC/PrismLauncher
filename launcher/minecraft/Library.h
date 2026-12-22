@@ -104,6 +104,19 @@ class Library {
     /// Set the url base for downloads
     void setRepositoryURL(const QString& base_url) { m_repositoryURL = base_url; }
 
+    /// Metadata describing a single expected local file for a library
+    struct ExpectedArtifact {
+        QString path;
+        QString sha1;
+        qint64 size = -1;
+        bool isNative = false;
+        bool isLocal = false;
+        bool isAlwaysStale = false;
+    };
+
+    /// Returns expected artifact paths with optional expected SHA-1/size metadata.
+    QList<ExpectedArtifact> expectedArtifacts(const RuntimeContext& runtimeContext, const QString& overridePath) const;
+
     void getApplicableFiles(const RuntimeContext& runtimeContext,
                             QStringList& jar,
                             QStringList& native,

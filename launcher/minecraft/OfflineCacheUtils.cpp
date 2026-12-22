@@ -98,7 +98,7 @@ QString effectiveMcVersionFor(const QString& uid, const QString& mcVersion)
     return uid == QLatin1String("net.minecraft") ? QString() : mcVersion;
 }
 
-QString computeMetaHash(const QString& uid, const QString& version, const QString& mcVersion)
+QString computeMetaHashInternal(const QString& uid, const QString& version, const QString& mcVersion)
 {
     QCryptographicHash hasher(QCryptographicHash::Sha256);
 
@@ -360,7 +360,7 @@ void removeMarkerLocked(const QString& storageKey, const QString& version)
 
 CacheStatus verifyEntryLocked(const QString& uid, const QString& version, const QString& mcVersion, const MarkerEntry& marker, uint64_t generation)
 {
-    const QString currentHash = computeMetaHash(uid, version, mcVersion);
+    const QString currentHash = computeMetaHashInternal(uid, version, mcVersion);
     if (currentHash.isEmpty() || currentHash != marker.metaHash) {
         return CacheStatus::NotCached;
     }
@@ -431,6 +431,38 @@ CacheStatus verifyEntryLocked(const QString& uid, const QString& version, const 
 
 }  // namespace
 
+QList<CachedMarker> listMarkers()
+{
+    QMutexLocker lock(&g_mutex);
+    ensureLoadedLocked();
+
+    QList<CachedMarker> result;
+    for (auto it = g_markers.cbegin(); it != g_markers.cend(); ++it) {
+        const QString storageKey = it.key();
+        QString uid = storageKey;
+        QString mcVersion;
+        if (const qsizetype atPos = storageKey.indexOf(QLatin1Char('@')); atPos > 0) {
+            uid = storageKey.left(atPos);
+            mcVersion = storageKey.mid(atPos + 1);
+        }
+        for (auto verIt = it.value().cbegin(); verIt != it.value().cend(); ++verIt) {
+            result.append(CachedMarker{
+                .uid = uid,
+                .mcVersion = mcVersion,
+                .version = verIt.key(),
+                .metaHash = verIt.value().metaHash,
+                .hasJava = verIt.value().hasJava,
+            });
+        }
+    }
+    return result;
+}
+
+QString computeMetaHash(const QString& uid, const QString& version, const QString& mcVersion)
+{
+    return computeMetaHashInternal(uid, version, effectiveMcVersionFor(uid, mcVersion));
+}
+
 CacheStatus versionCacheStatus(const QString& uid, const QString& version, const QString& mcVersion)
 {
     if (uid.isEmpty() || version.isEmpty()) {
@@ -489,7 +521,7 @@ void markVersionCached(const QString& uid, const QString& version, const QString
 
     const QString effectiveMc = effectiveMcVersionFor(uid, mcVersion);
     const QString storageKey = storageKeyFor(uid, effectiveMc);
-    const QString metaHash = computeMetaHash(uid, version, effectiveMc);
+    const QString metaHash = computeMetaHashInternal(uid, version, effectiveMc);
     if (metaHash.isEmpty()) {
         return;
     }

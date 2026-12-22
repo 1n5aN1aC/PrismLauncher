@@ -37,7 +37,15 @@ class OfflineCacheTask : public Task {
     Q_OBJECT
 
    public:
+    struct ExactTarget {
+        QString mcVersion;
+        QString loaderUid;      //!< Empty for vanilla Minecraft
+        QString loaderVersion;
+        bool downloadJava = false;
+    };
+
     OfflineCacheTask(QStringList mcVersions, bool includeLoaders, bool downloadJava);
+    explicit OfflineCacheTask(QList<ExactTarget> exactTargets);
     ~OfflineCacheTask() override = default;
 
     void executeTask() override;
@@ -57,6 +65,7 @@ class OfflineCacheTask : public Task {
         QString loaderName;
         QString loaderVersion;
         QString label;
+        bool downloadJava = false;
     };
 
     void startMetadataLoad();
@@ -67,6 +76,8 @@ class OfflineCacheTask : public Task {
     void runNextTarget();
     void finishAll();
 
+    QList<ExactTarget> m_exactTargets;
+    bool m_useExactTargets = false;
     QStringList m_mcVersions;
     bool m_includeLoaders = true;
     bool m_downloadJava = true;

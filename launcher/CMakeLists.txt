@@ -243,6 +243,8 @@ set(MINECRAFT_SOURCES
     minecraft/OfflineCacheUtils.h
     minecraft/OfflineReadiness.cpp
     minecraft/OfflineReadiness.h
+    minecraft/OfflineVerifyTask.cpp
+    minecraft/OfflineVerifyTask.h
 
     minecraft/launch/ClaimAccount.cpp
     minecraft/launch/ClaimAccount.h
@@ -1081,6 +1083,8 @@ SET(LAUNCHER_SOURCES
     ui/dialogs/InstallLoaderDialog.h
     ui/dialogs/OfflineCacheDialog.cpp
     ui/dialogs/OfflineCacheDialog.h
+    ui/dialogs/OfflineVerifyDialog.cpp
+    ui/dialogs/OfflineVerifyDialog.h
     ui/dialogs/ChooseOfflineNameDialog.cpp
     ui/dialogs/ChooseOfflineNameDialog.h
     ui/dialogs/UntrustedModsDialog.cpp

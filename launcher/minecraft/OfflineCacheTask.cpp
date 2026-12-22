@@ -43,10 +43,18 @@ OfflineCacheTask::OfflineCacheTask(QStringList mcVersions, bool includeLoaders, 
     : m_mcVersions(std::move(mcVersions)), m_includeLoaders(includeLoaders), m_downloadJava(downloadJava)
 {}
 
+OfflineCacheTask::OfflineCacheTask(QList<ExactTarget> exactTargets)
+    : m_exactTargets(std::move(exactTargets)), m_useExactTargets(true), m_includeLoaders(false), m_downloadJava(false)
+{}
+
 void OfflineCacheTask::executeTask()
 {
-    if (m_mcVersions.isEmpty()) {
+    if (!m_useExactTargets && m_mcVersions.isEmpty()) {
         emitFailed(tr("No Minecraft versions selected."));
+        return;
+    }
+    if (m_useExactTargets && m_exactTargets.isEmpty()) {
+        emitFailed(tr("No exact targets specified."));
         return;
     }
 
@@ -128,7 +136,7 @@ void OfflineCacheTask::startVersionListsLoad()
         QStringLiteral("net.fabricmc.intermediary"),
         QStringLiteral("org.quiltmc.hashed"),
     };
-    if (m_includeLoaders) {
+    if (m_includeLoaders || m_useExactTargets) {
         for (const auto& loader : LoaderVersionResolver::installableLoaders()) {
             uids.append(*loader.componentId());
         }
@@ -188,12 +196,32 @@ void OfflineCacheTask::onMetadataLoaded()
 void OfflineCacheTask::buildTargets()
 {
     m_targets.clear();
+
+    if (m_useExactTargets) {
+        for (const auto& exact : m_exactTargets) {
+            const bool isVanilla = exact.loaderUid.isEmpty() || exact.loaderUid == QLatin1String("net.minecraft");
+            const QString mcVer = isVanilla ? (exact.mcVersion.isEmpty() ? exact.loaderVersion : exact.mcVersion) : exact.mcVersion;
+            const QString label = isVanilla ? tr("Minecraft %1 (Vanilla)").arg(mcVer)
+                                            : tr("Minecraft %1 + %2 %3").arg(mcVer, exact.loaderUid, exact.loaderVersion);
+            m_targets.append(CacheTarget{
+                .mcVersion = mcVer,
+                .loaderUid = isVanilla ? QString() : exact.loaderUid,
+                .loaderName = isVanilla ? QString() : exact.loaderUid,
+                .loaderVersion = isVanilla ? QString() : exact.loaderVersion,
+                .label = label,
+                .downloadJava = exact.downloadJava,
+            });
+        }
+        return;
+    }
+
     auto index = APPLICATION->metadataIndex();
 
     for (const QString& mcVer : m_mcVersions) {
         m_targets.append(CacheTarget{
             .mcVersion = mcVer,
             .label = tr("Minecraft %1 (Vanilla)").arg(mcVer),
+            .downloadJava = m_downloadJava,
         });
 
         if (m_includeLoaders) {
@@ -205,6 +233,7 @@ void OfflineCacheTask::buildTargets()
                     .loaderName = resolved.loader.displayName(),
                     .loaderVersion = resolved.version,
                     .label = tr("Minecraft %1 + %2 %3").arg(mcVer, resolved.loader.displayName(), resolved.version),
+                    .downloadJava = m_downloadJava,
                 });
             }
         }
@@ -269,7 +298,7 @@ void OfflineCacheTask::runNextTarget()
     }
 
     auto resolvedJavaPath = std::make_shared<QString>();
-    if (m_downloadJava) {
+    if (target.downloadJava) {
         auto javaTask = makeShared<EnsureJavaRuntimeTask>(m_currentInstance.get(), resolvedJavaPath);
         auto* javaTaskPtr = javaTask.get();
         connect(javaTaskPtr, &Task::succeeded, this, [this, javaTaskPtr] {
@@ -295,9 +324,9 @@ void OfflineCacheTask::runNextTarget()
         res.succeeded = seqPtr->wasSuccessful();
         if (res.succeeded) {
             if (target.loaderUid.isEmpty()) {
-                OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), target.mcVersion, {}, m_downloadJava);
+                OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), target.mcVersion, {}, target.downloadJava);
             } else {
-                OfflineCacheUtils::markVersionCached(target.loaderUid, target.loaderVersion, target.mcVersion, m_downloadJava);
+                OfflineCacheUtils::markVersionCached(target.loaderUid, target.loaderVersion, target.mcVersion, target.downloadJava);
             }
         } else {
             res.error = seqPtr->failReason();

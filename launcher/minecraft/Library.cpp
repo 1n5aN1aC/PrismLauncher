@@ -42,6 +42,82 @@
 #include <net/ApiRequest.h>
 #include <net/ChecksumValidator.h>
 
+QList<Library::ExpectedArtifact> Library::expectedArtifacts(const RuntimeContext& runtimeContext, const QString& overridePath) const
+{
+    QList<ExpectedArtifact> out;
+    const bool local = isLocal();
+    const bool stale = isAlwaysStale();
+    const bool nativeLib = isNative();
+
+    auto actualPath = [this, local, overridePath](QString relPath) {
+        relPath = FS::RemoveInvalidPathChars(relPath);
+        QFileInfo info(FS::PathCombine(storagePrefix(), relPath));
+        if (local && !overridePath.isEmpty()) {
+            return QFileInfo(FS::PathCombine(overridePath, info.fileName())).absoluteFilePath();
+        }
+        return info.absoluteFilePath();
+    };
+
+    auto pushArtifact = [&](const QString& storage, const QString& sha1, qint64 size) {
+        ExpectedArtifact art;
+        art.path = actualPath(storage);
+        art.sha1 = sha1;
+        art.size = size;
+        art.isNative = nativeLib;
+        art.isLocal = local;
+        art.isAlwaysStale = stale;
+        out.append(art);
+    };
+
+    const QString rawStorage = storageSuffix(runtimeContext);
+    if (nativeLib) {
+        const QString nativeClassifier = getCompatibleNative(runtimeContext);
+        auto pushNativeForArch = [&](const QString& arch) {
+            QString cookedStorage = rawStorage;
+            cookedStorage.replace("${arch}", arch);
+            QString sha1;
+            qint64 size = -1;
+            if (m_mojangDownloads && !nativeClassifier.isNull()) {
+                QString cookedClassifier = nativeClassifier;
+                cookedClassifier.replace("${arch}", arch);
+                if (auto* info = m_mojangDownloads->getDownloadInfo(cookedClassifier)) {
+                    sha1 = info->sha1;
+                    size = info->size;
+                }
+            }
+            pushArtifact(cookedStorage, sha1, size);
+        };
+
+        if (rawStorage.contains("${arch}")) {
+            if (runtimeContext.javaArchitecture == "32") {
+                pushNativeForArch(QStringLiteral("32"));
+            } else {
+                pushNativeForArch(QStringLiteral("64"));
+            }
+        } else {
+            QString sha1;
+            qint64 size = -1;
+            if (m_mojangDownloads && !nativeClassifier.isNull()) {
+                if (auto* info = m_mojangDownloads->getDownloadInfo(nativeClassifier)) {
+                    sha1 = info->sha1;
+                    size = info->size;
+                }
+            }
+            pushArtifact(rawStorage, sha1, size);
+        }
+    } else {
+        QString sha1;
+        qint64 size = -1;
+        if (m_mojangDownloads && m_mojangDownloads->artifact) {
+            sha1 = m_mojangDownloads->artifact->sha1;
+            size = m_mojangDownloads->artifact->size;
+        }
+        pushArtifact(rawStorage, sha1, size);
+    }
+
+    return out;
+}
+
 /**
  * @brief Collect applicable files for the library.
  *

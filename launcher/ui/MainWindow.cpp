@@ -105,6 +105,7 @@
 #include "ui/dialogs/ImportResourceDialog.h"
 #include "ui/dialogs/NewInstanceDialog.h"
 #include "ui/dialogs/OfflineCacheDialog.h"
+#include "ui/dialogs/OfflineVerifyDialog.h"
 #include "ui/dialogs/ProgressDialog.h"
 #include "ui/dialogs/skins/SkinManageDialog.h"
 #include "ui/instanceview/InstanceDelegate.h"
@@ -430,6 +431,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
             }
         });
 
+        m_offlineVerifyAction = new QAction(QIcon::fromTheme("checkupdate"), tr("Verify and repair offline readiness..."), this);
+        m_offlineVerifyAction->setToolTip(
+            tr("Inspect cached versions and instances for missing or corrupt files and repair them offline or online"));
+        ui->viewMenu->addAction(m_offlineVerifyAction);
+        ui->actionOfflineButton->menu()->addAction(m_offlineVerifyAction);
+
+        connect(m_offlineVerifyAction, &QAction::triggered, this, [this] {
+            OfflineVerifyDialog dlg(m_selectedInstance, this);
+            if (m_offlineModeAction) {
+                connect(m_offlineModeAction, &QAction::toggled, &dlg, &OfflineVerifyDialog::onOfflineModeChanged);
+            }
+            dlg.exec();
+        });
+
         m_offlineModeAction = new QAction(tr("Offline Mode"), this);
         m_offlineModeAction->setCheckable(true);
         m_offlineModeAction->setChecked(initialOfflineMode);
@@ -551,6 +566,12 @@ void MainWindow::retranslateUi()
     if (m_offlineCacheAction) {
         m_offlineCacheAction->setText(tr("Cache for offline..."));
         m_offlineCacheAction->setToolTip(tr("Download and cache Minecraft versions and modloaders for Offline Mode"));
+    }
+
+    if (m_offlineVerifyAction) {
+        m_offlineVerifyAction->setText(tr("Verify and repair offline readiness..."));
+        m_offlineVerifyAction->setToolTip(
+            tr("Inspect cached versions and instances for missing or corrupt files and repair them offline or online"));
     }
 
     if (m_offlineModeAction) {

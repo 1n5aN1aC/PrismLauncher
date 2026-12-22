@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <QList>
 #include <QString>
 
 namespace OfflineCacheUtils {
@@ -26,6 +27,21 @@ enum class CacheStatus {
     CachedNoJava,
     Cached,
 };
+
+struct CachedMarker {
+    QString uid;
+    QString mcVersion;
+    QString version;
+    QString metaHash;
+    bool hasJava = false;
+};
+
+//! Returns a read-only snapshot of all markers in offline_cached.json without mutating or deleting entries.
+QList<CachedMarker> listMarkers();
+
+//! Computes the SHA-256 metadata hash used in offline_cached.json for (uid, version, mcVersion).
+//! Returns empty string if required metadata files cannot be read.
+QString computeMetaHash(const QString& uid, const QString& version, const QString& mcVersion = {});
 
 //! Returns the offline cache status for (uid, version), optionally scoped to mcVersion for loaders.
 //! Results are verified once and cached in memory so repeated UI repaints do not hit disk.

@@ -22,6 +22,7 @@ set(TEST_SOURCES
     Index_test.cpp
     Version_test.cpp
     OfflineCacheUtils_test.cpp
+    OfflineVerify_test.cpp
     ModrinthUrl_test.cpp
     MetaComponentParse_test.cpp
     XmlLogs_test.cpp
