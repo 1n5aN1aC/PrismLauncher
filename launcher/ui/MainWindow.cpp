@@ -385,6 +385,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         m_offlineCacheAction = new QAction(QIcon::fromTheme("checkupdate"), tr("Cache for offline..."), this);
         m_offlineCacheAction->setToolTip(tr("Download and cache Minecraft versions and modloaders for Offline Mode"));
         m_offlineCacheAction->setEnabled(!initialOfflineMode);
+        ui->actionClearMetadata->setEnabled(!initialOfflineMode);
         ui->viewMenu->addSeparator();
         ui->viewMenu->addAction(m_offlineCacheAction);
         ui->actionOfflineButton->menu()->addAction(m_offlineCacheAction);
@@ -481,6 +482,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
                 m_offlineModeWidgetAction->setChecked(enabled);
             }
             m_offlineCacheAction->setEnabled(!enabled);
+            ui->actionClearMetadata->setEnabled(!enabled);
             updateLaunchButton();
         };
 
@@ -1527,10 +1529,27 @@ void MainWindow::on_actionReportBug_triggered()
 
 void MainWindow::on_actionClearMetadata_triggered()
 {
+    if (APPLICATION->settings()->get("OfflineMode").toBool()) {
+        CustomMessageBox::selectable(this, tr("Clear Metadata Cache"),
+                                     tr("Cannot clear the metadata cache while Offline Mode is enabled.\n\n"
+                                        "Clearing the cache permanently deletes files required to launch Minecraft offline, "
+                                        "and they cannot be re-downloaded without an Internet connection."),
+                                     QMessageBox::Warning)
+            ->show();
+        return;
+    }
+
     auto response = CustomMessageBox::selectable(
                         this, tr("Clear Metadata Cache"),
-                        tr("Clearing the metadata cache will remove cached version metadata, libraries, and asset indexes, "
-                           "including files downloaded for Offline Mode.\n\nDo you want to continue?"),
+                        tr("This will permanently delete the following cached launcher data:\n"
+                           "  - Version metadata (meta)\n"
+                           "  - Game libraries and Forge/FML libraries\n"
+                           "  - Asset indexes\n"
+                           "  - Translations\n"
+                           "  - Modpack, mod, Java runtime archive, and feed caches (cache)\n\n"
+                           "This includes files required for Offline Mode. Without an Internet connection, "
+                           "these files CANNOT be re-downloaded and your instances will fail to launch.\n\n"
+                           "Do you want to continue?"),
                         QMessageBox::Warning, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
                         ->exec();
     if (response != QMessageBox::Yes) {
@@ -1540,10 +1559,13 @@ void MainWindow::on_actionClearMetadata_triggered()
     OfflineCacheUtils::clearMarkers();
     // This if contains side effects!
     if (!APPLICATION->metacache()->evictAll()) {
-        CustomMessageBox::selectable(this, tr("Error"),
-                                     tr("Metadata cache clear Failed!\nTo clear the metadata cache manually, press Folders -> Launcher "
-                                        "Data, and after closing the launcher delete the folder named \"meta\"\n"),
-                                     QMessageBox::Warning)
+        CustomMessageBox::selectable(
+            this, tr("Error"),
+            tr("Clearing the metadata cache failed or only partially completed.\n"
+               "Check the launcher log for details.\n\n"
+               "To clear it manually, open Folders -> Launcher Data, close the launcher, and delete the contents of "
+               "\"meta\", \"libraries\", \"assets/indexes\", \"mods/minecraftforge/libs\", \"translations\", and \"cache\"."),
+            QMessageBox::Warning)
             ->show();
     }
 
