@@ -261,7 +261,8 @@ std::tuple<QDateTime, QString, QString, QString, QString> readLockFile(const QSt
 {
     auto res = FS::read(path);
     if (!res) {
-        qFatal("Failed to read lock file: %s", res.error().toUtf8().constData());
+        qWarning() << "Failed to read lock file:" << res.error();
+        return {};
     }
     auto contents = QString(res.value());
     auto lines = contents.split('\n');
@@ -1069,6 +1070,19 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
     // check update locks
     {
         auto updateLogPath = FS::PathCombine(m_dataPath, "logs", "prism_launcher_update.log");
+        auto readUpdateLog = [](const QStringList& paths) {
+            QStringList errors;
+            for (const auto& path : paths) {
+                auto log = FS::read(path);
+                if (log && !log->isEmpty()) {
+                    return QString::fromUtf8(*log);
+                }
+                const auto error = log ? QString("%1 is empty").arg(path) : log.error();
+                qWarning() << "Failed to read update log:" << error;
+                errors.append(error);
+            }
+            return tr("Updater log could not be read:\n%1").arg(errors.join('\n'));
+        };
 
         auto updateLock = QFileInfo(FS::PathCombine(m_dataPath, ".prism_launcher_update.lock"));
         if (updateLock.exists()) {
@@ -1093,11 +1107,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             auto msgBox = QMessageBox(QMessageBox::Warning, tr("Update In Progress"), infoMsg, QMessageBox::Ignore | QMessageBox::Abort);
             msgBox.setDefaultButton(QMessageBox::Abort);
             msgBox.setModal(true);
-            auto maybeRes = FS::read(updateLogPath);
-            if (!maybeRes) {
-                qFatal("Failed to read update log: %s", maybeRes.error().toUtf8().constData());
-            }
-            msgBox.setDetailedText(maybeRes.value());
+            msgBox.setDetailedText(readUpdateLog({ updateLogPath }));
             msgBox.setMinimumWidth(460);
             msgBox.adjustSize();
             auto res = msgBox.exec();
@@ -1129,11 +1139,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
             auto msgBox = QMessageBox(QMessageBox::Warning, tr("Update Failed"), infoMsg, QMessageBox::Ignore | QMessageBox::Abort);
             msgBox.setDefaultButton(QMessageBox::Abort);
             msgBox.setModal(true);
-            auto maybeRes = FS::read(updateLogPath);
-            if (!maybeRes) {
-                qFatal("Failed to read update log: %s", maybeRes.error().toUtf8().constData());
-            }
-            msgBox.setDetailedText(maybeRes.value());
+            msgBox.setDetailedText(readUpdateLog({ updateFailMarker.absoluteFilePath(), updateLogPath }));
             msgBox.setMinimumWidth(460);
             msgBox.adjustSize();
             auto res = msgBox.exec();
@@ -1164,11 +1170,7 @@ Application::Application(int& argc, char** argv) : QApplication(argc, argv)
                                .arg(updateLogPath);
             auto* msgBox = new QMessageBox(QMessageBox::Information, tr("Update Succeeded"), infoMsg, QMessageBox::Ok);
             msgBox->setDefaultButton(QMessageBox::Ok);
-            auto res = FS::read(updateLogPath);
-            if (!res) {
-                qFatal("Failed to read update log: %s", res.error().toUtf8().constData());
-            }
-            msgBox->setDetailedText(res.value());
+            msgBox->setDetailedText(readUpdateLog({ updateSuccessMarker.absoluteFilePath(), updateLogPath }));
             msgBox->setAttribute(Qt::WA_DeleteOnClose);
             msgBox->setMinimumWidth(460);
             msgBox->adjustSize();
