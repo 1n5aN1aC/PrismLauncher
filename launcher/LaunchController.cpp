@@ -337,24 +337,11 @@ void LaunchController::login()
         }
 
         if (m_actualLaunchMode == LaunchMode::Offline) {
-            QString name = m_offlineName;
-            if (name.isEmpty()) {
-                const bool globalOfflineMode = APPLICATION->settings()->get("OfflineMode").toBool();
-                if (globalOfflineMode && m_accountToUse->hasProfile()) {
-                    name = m_session->player_name;
-                } else {
-                    bool ok = false;
-                    const QString suggestedName = m_accountToUse->hasProfile() ? m_session->player_name : QStringLiteral("Player");
-                    name = askOfflineName(suggestedName, &ok);
-                    if (!ok) {
-                        emitAborted();
-                        return;
-                    }
-                }
-            }
             if (!m_accountToUse->hasProfile()) {
-                m_session->uuid = MinecraftAccount::uuidFromUsername(name).toString(QUuid::Id128);
+                emitFailed(tr("This Microsoft account does not have a Minecraft profile."));
+                return;
             }
+            const QString name = m_offlineName.isEmpty() ? m_session->player_name : m_offlineName;
             m_session->MakeOffline(name);
         }
     }
