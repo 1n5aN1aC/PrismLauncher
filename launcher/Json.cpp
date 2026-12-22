@@ -45,7 +45,7 @@ namespace {
 bool isBinaryJson(const QByteArray& data)
 {
     decltype(QJsonDocument::BinaryFormatTag) tag = QJsonDocument::BinaryFormatTag;
-    return memcmp(data.constData(), &tag, sizeof(QJsonDocument::BinaryFormatTag)) == 0;
+    return static_cast<size_t>(data.size()) >= sizeof(tag) && memcmp(data.constData(), &tag, sizeof(tag)) == 0;
 }
 }  // namespace
 namespace Json {

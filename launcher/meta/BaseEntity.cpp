@@ -15,6 +15,7 @@
 
 #include "BaseEntity.h"
 #include <expected>
+#include <optional>
 #include <utility>
 
 #include "FileSystem.h"
@@ -98,6 +99,7 @@ void BaseEntityLoadTask::executeTask()
 {
     const QString fname = QDir("meta").absoluteFilePath(m_entity->localFilename());
     auto hashMatches = false;
+    std::optional<QString> localLoadError;
     // the file exists on disk try to load it
     if (QFile::exists(fname)) {
         auto parse = [this, &hashMatches, fname] -> Result<> {
@@ -131,10 +133,11 @@ void BaseEntityLoadTask::executeTask()
         };
         auto res = parse();
         if (!res) {
-            qCritical() << QString("Unable to parse file %1: %2").arg(fname, res.error());
-            // just make sure it's gone and we never consider it again.
-            FS::deletePath(fname);
-            m_entity->m_loadStatus = BaseEntity::LoadStatus::NotLoaded;
+            localLoadError = res.error();
+            qCritical() << QString("Unable to read or parse file %1: %2").arg(fname, *localLoadError);
+            // Keep the cached file intact: read failures may be transient, and in Offline Mode
+            // it cannot be re-downloaded. Leave m_loadStatus untouched because parsing only runs
+            // when NotLoaded, so any already-loaded in-memory data remains valid.
             m_entity->m_fileSha256.clear();
             hashMatches = false;
         }
@@ -148,15 +151,22 @@ void BaseEntityLoadTask::executeTask()
         return;
     }
     if (m_mode == Net::Mode::Offline) {
-        emitFailed(tr("Metadata for %1 is not cached locally and cannot be downloaded in Offline Mode.\n"
-                      "Disable Offline Mode and connect to the Internet to download it first.")
-                       .arg(m_entity->localFilename()));
+        if (localLoadError.has_value()) {
+            emitFailed(tr("Cached metadata for %1 exists but could not be loaded. The file was not deleted.\n"
+                          "Try again, or disable Offline Mode and connect to the Internet to download a fresh copy.\n\n%2")
+                           .arg(m_entity->localFilename(), *localLoadError));
+        } else {
+            emitFailed(tr("Metadata for %1 is not cached locally and cannot be downloaded in Offline Mode.\n"
+                          "Disable Offline Mode and connect to the Internet to download it first.")
+                           .arg(m_entity->localFilename()));
+        }
         return;
     }
     m_task.reset(new NetJob(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network()));
     auto url = m_entity->url();
     auto entry = APPLICATION->metacache()->resolveEntry("meta", m_entity->localFilename());
-    if (m_forceReload || (!m_entity->m_sha256.isEmpty() && !hashMatches) || m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded) {
+    if (m_forceReload || localLoadError.has_value() || (!m_entity->m_sha256.isEmpty() && !hashMatches) ||
+        m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded) {
         // clear validators so refreshes, hash mismatches, or unloaded entities fetch a full body
         // instead of accepting a 304 Not Modified that would skip ChecksumValidator/ParsingValidator
         entry->setETag({});

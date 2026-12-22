@@ -241,7 +241,7 @@ void ComponentUpdateTask::loadComponents()
                                           ? component->getName()
                                           : QStringLiteral("%1 %2").arg(component->getName(), component->m_version);
             if (d->netmode == Net::Mode::Offline) {
-                failedComponents.append(tr("  - %1 (not cached locally)").arg(compLabel));
+                failedComponents.append(tr("  - %1 (cached metadata missing or unreadable)").arg(compLabel));
             } else if (loadTask && !loadTask->failReason().isEmpty()) {
                 failedComponents.append(tr("  - %1: %2").arg(compLabel, loadTask->failReason()));
             } else {
