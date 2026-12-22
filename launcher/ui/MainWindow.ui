@@ -54,6 +54,8 @@
    <addaction name="actionFoldersButton"/>
    <addaction name="actionSettings"/>
    <addaction name="actionHelpButton"/>
+   <addaction name="separator"/>
+   <addaction name="actionOfflineButton"/>
    <addaction name="actionCheckUpdate"/>
    <addaction name="actionAccountsButton"/>
   </widget>
@@ -653,6 +655,17 @@
    </property>
    <property name="toolTip">
     <string>Get help with %1 or Minecraft.</string>
+   </property>
+  </action>
+  <action name="actionOfflineButton">
+   <property name="icon">
+    <iconset theme="checkupdate"/>
+   </property>
+   <property name="text">
+    <string>Offline</string>
+   </property>
+   <property name="toolTip">
+    <string>Offline mode tools and caching.</string>
    </property>
   </action>
   <action name="actionAccountsButton">

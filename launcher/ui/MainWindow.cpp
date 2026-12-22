@@ -222,6 +222,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         ui->actionHelpButton->menu()->removeAction(ui->actionCheckUpdate);
         helpMenuButton->setPopupMode(QToolButton::InstantPopup);
 
+        auto offlineMenuButton = dynamic_cast<QToolButton*>(ui->mainToolBar->widgetForAction(ui->actionOfflineButton));
+        ui->actionOfflineButton->setMenu(new QMenu(this));
+        offlineMenuButton->setPopupMode(QToolButton::InstantPopup);
+
         auto accountMenuButton = dynamic_cast<QToolButton*>(ui->mainToolBar->widgetForAction(ui->actionAccountsButton));
         accountMenuButton->setPopupMode(QToolButton::InstantPopup);
 
@@ -372,17 +376,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     ui->mainToolBar->insertWidget(ui->actionAccountsButton, spacer);
 
-    // Add global "Offline Mode" sliding toggle to the left of the account button,
+    // Add global "Offline Mode" sliding toggle next to the Offline menu button,
     // mirrored as a checkable action in View menu for MenuBarInsteadOfToolBar mode.
     {
         const bool initialOfflineMode = APPLICATION->settings()->get("OfflineMode").toBool();
 
-        m_offlineCacheAction = new QAction(QIcon::fromTheme("checkupdate"), tr("Offline Cache"), this);
+        m_offlineCacheAction = new QAction(QIcon::fromTheme("checkupdate"), tr("Cache for offline..."), this);
         m_offlineCacheAction->setToolTip(tr("Download and cache Minecraft versions and modloaders for Offline Mode"));
         m_offlineCacheAction->setEnabled(!initialOfflineMode);
         ui->viewMenu->addSeparator();
         ui->viewMenu->addAction(m_offlineCacheAction);
-        ui->mainToolBar->insertAction(ui->actionAccountsButton, m_offlineCacheAction);
+        ui->actionOfflineButton->menu()->addAction(m_offlineCacheAction);
 
         connect(m_offlineCacheAction, &QAction::triggered, this, [this] {
             if (APPLICATION->settings()->get("OfflineMode").toBool()) {
@@ -434,7 +438,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
 
         auto* offlineContainer = new QWidget(this);
         auto* offlineLayout = new QHBoxLayout(offlineContainer);
-        offlineLayout->setContentsMargins(4, 0, 8, 0);
+        offlineLayout->setContentsMargins(4, 0, 0, 0);
         offlineLayout->setSpacing(0);
 
         m_offlineModeSwitch = new ToggleSwitch(tr("Offline Mode"), offlineContainer);
@@ -449,7 +453,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), ui(new Ui::MainWi
         m_offlineModeWidgetAction->setCheckable(true);
         m_offlineModeWidgetAction->setChecked(initialOfflineMode);
         m_offlineModeWidgetAction->setDefaultWidget(offlineContainer);
-        ui->mainToolBar->insertAction(ui->actionAccountsButton, m_offlineModeWidgetAction);
+        ui->mainToolBar->insertAction(ui->actionOfflineButton, m_offlineModeWidgetAction);
 
         auto syncOfflineMode = [this](bool enabled) {
             APPLICATION->settings()->set("OfflineMode", enabled);
@@ -543,6 +547,11 @@ void MainWindow::retranslateUi()
     }
 
     m_changeIconButton->setToolTip(ui->actionChangeInstIcon->toolTip());
+
+    if (m_offlineCacheAction) {
+        m_offlineCacheAction->setText(tr("Cache for offline..."));
+        m_offlineCacheAction->setToolTip(tr("Download and cache Minecraft versions and modloaders for Offline Mode"));
+    }
 
     if (m_offlineModeAction) {
         const QString offlineLabel = tr("Offline Mode");
