@@ -157,11 +157,24 @@ PrismUpdaterApp::PrismUpdaterApp(int& argc, char** argv) : QApplication(argc, ar
         adjustedBy = "Persistent data path";
 
 #ifndef Q_OS_MACOS
-        if (auto portableUserData = FS::PathCombine(m_rootPath, "UserData"); QDir(portableUserData).exists()) {
-            m_dataPath = portableUserData;
-            adjustedBy = "Portable user data path";
+        auto portableUserData = FS::PathCombine(m_rootPath, "UserData");
+        bool hasPortableUserData = QDir(portableUserData).exists();
+        bool hasPortableTxt = QFile::exists(FS::PathCombine(m_rootPath, "portable.txt"));
+        if (hasPortableUserData) {
+            auto hasLauncherData = [](const QString& dir) {
+                return QFileInfo::exists(FS::PathCombine(dir, BuildConfig.LAUNCHER_CONFIGFILE)) ||
+                       QDir(FS::PathCombine(dir, "instances")).exists() ||
+                       QFileInfo::exists(FS::PathCombine(dir, "accounts.json"));
+            };
+            if (hasPortableTxt && !hasLauncherData(portableUserData) && hasLauncherData(m_rootPath)) {
+                m_dataPath = m_rootPath;
+                adjustedBy = "Portable data path (legacy portable.txt preserved over uninitialized UserData)";
+            } else {
+                m_dataPath = portableUserData;
+                adjustedBy = "Portable user data path";
+            }
             m_isPortable = true;
-        } else if (QFile::exists(FS::PathCombine(m_rootPath, "portable.txt"))) {
+        } else if (hasPortableTxt) {
             m_dataPath = m_rootPath;
             adjustedBy = "Portable data path";
             m_isPortable = true;
