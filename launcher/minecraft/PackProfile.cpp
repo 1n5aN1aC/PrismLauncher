@@ -69,8 +69,6 @@
 
 #include "minecraft/Logging.h"
 
-#include "settings/Setting.h"
-
 PackProfile::PackProfile(MinecraftInstance* instance)
 {
     d = std::make_unique<PackProfileData>();
@@ -80,17 +78,6 @@ PackProfile::PackProfile(MinecraftInstance* instance)
     d->interactionDisabled = instance->isRunning();
     connect(d->m_instance, &BaseInstance::runningStatusChanged, this, &PackProfile::disableInteraction);
     connect(&d->m_saveTimer, &QTimer::timeout, this, &PackProfile::save_internal);
-    QTimer::singleShot(0, this, [this] {
-        auto latestVersion = d->m_instance->settings()->getSetting("UseLatestMinecraftVersion");
-        connect(latestVersion.get(), &Setting::SettingChanged, this, [this](const Setting&, const QVariant&) {
-            for (int i = 0; i < d->components.size(); i++) {
-                if (d->components.at(i)->getID() == "net.minecraft") {
-                    emit dataChanged(createIndex(i, 0), createIndex(i, columnCount(QModelIndex()) - 1));
-                    break;
-                }
-            }
-        });
-    });
 }
 
 PackProfile::~PackProfile()
@@ -566,9 +553,6 @@ QVariant PackProfile::data(const QModelIndex& index, int role) const
                 case VersionColumn: {
                     if (patch->isCustom()) {
                         return QString("%1 (Custom)").arg(patch->getVersion());
-                    }
-                    if (patch->getID() == "net.minecraft" && d->m_instance->settings()->get("UseLatestMinecraftVersion").toBool()) {
-                        return QString("%1 (auto-update)").arg(patch->getVersion());
                     }
                     return patch->getVersion();
                 }
@@ -1095,31 +1079,4 @@ QSet<ModLoaderType> PackProfile::getSupportedModLoadersOrOverride() const
     }
 
     return result;
-}
-
-bool PackProfile::updateLatestMinecraft(bool onlyRelease)
-{
-    const QString uid = "net.minecraft";
-    auto patch = getComponent(uid);
-    if (!patch) {
-        return false;
-    }
-    auto oldVersion = patch->getVersion();
-    patch->waitLoadMeta();  // make sure we have latest versions
-    auto list = patch->getVersionList();
-    if (!list) {
-        return false;
-    }
-
-    list->waitToLoad();
-    auto latest = list->getLatest(onlyRelease);
-    if (!latest) {
-        return false;
-    }
-
-    if (oldVersion != latest->descriptor()) {
-        qDebug() << "Change" << uid << "to" << latest.get();
-        setComponentVersion(uid, latest->descriptor(), true);
-    }
-    return oldVersion != latest->descriptor();
 }

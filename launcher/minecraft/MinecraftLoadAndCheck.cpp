@@ -1,5 +1,4 @@
 #include "MinecraftLoadAndCheck.h"
-#include "Application.h"
 #include "MinecraftInstance.h"
 #include "PackProfile.h"
 
@@ -11,20 +10,6 @@ void MinecraftLoadAndCheck::executeTask()
     m_networkFailure = NetworkFailure::None;
     // add offline metadata load task
     auto* components = m_inst->getPackProfile();
-    if (m_netmode == Net::Mode::Online && m_inst->settings()->get("UseLatestMinecraftVersion").toBool()) {
-        if (!components->getComponent("net.minecraft")) {
-            if (auto result = components->reload(Net::Mode::Offline); !result) {
-                emitFailed(result.error());
-                return;
-            }
-        }
-        auto releaseType = m_inst->settings()->get("UseLatestMinecraftVersionType").toString();
-        if (components->updateLatestMinecraft(releaseType == "release") && APPLICATION->settings()->get("AutomaticJavaSwitch").toBool() &&
-            m_inst->settings()->get("AutomaticJava").toBool() && m_inst->settings()->get("OverrideJavaLocation").toBool()) {
-            m_inst->settings()->set("OverrideJavaLocation", false);
-            m_inst->settings()->set("JavaPath", "");
-        }
-    }
     if (auto result = components->reload(m_netmode); !result) {
         emitFailed(result.error());
         return;

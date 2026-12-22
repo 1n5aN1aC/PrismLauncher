@@ -394,9 +394,6 @@ void VersionPage::on_actionChange_version_triggered()
             m_inst->settings()->set("OverrideJavaLocation", false);
             m_inst->settings()->set("JavaPath", "");
         }
-        if (m_inst->settings()->get("UseLatestMinecraftVersion").toBool()) {
-            m_inst->settings()->set("UseLatestMinecraftVersion", false);
-        }
     }
     m_profile->setComponentVersion(uid, vselect.selectedVersion()->descriptor(), important);
     m_profile->resolve(PackProfile::defaultNetMode());

@@ -267,6 +267,7 @@ void OfflineCacheTask::runNextTarget()
     auto settings = std::make_unique<INISettingsObject>(FS::PathCombine(instDir, QStringLiteral("instance.cfg")));
     m_currentInstance = std::make_shared<MinecraftInstance>(APPLICATION->settings(), std::move(settings), instDir);
     m_currentInstance->setName(target.label);
+    m_currentInstance->updateRuntimeContext();
 
     auto components = m_currentInstance->getPackProfile();
     components->buildingFromScratch();

@@ -47,7 +47,6 @@
 #include "minecraft/PackProfile.h"
 #include "minecraft/WorldList.h"
 #include "minecraft/auth/AccountList.h"
-#include "settings/Setting.h"
 
 MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QWidget* parent)
     : QWidget(parent), m_instance(instance), m_ui(new Ui::MinecraftSettingsWidget)
@@ -63,7 +62,6 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
         m_ui->globalDataPacksGroupBox->hide();
         m_ui->loaderGroup->hide();
         m_ui->countGameTime->hide();
-        m_ui->latestMCVersionGroupBox->hide();
     } else {
         m_javaSettings = new JavaSettingsWidget(m_instance, this);
         m_ui->javaScrollArea->setWidget(m_javaSettings);
@@ -139,11 +137,6 @@ MinecraftSettingsWidget::MinecraftSettingsWidget(MinecraftInstance* instance, QW
         }
 
         loaderGrid->setColumnStretch(2, 1);
-
-        auto latestVersion = m_instance->settings()->getSetting("UseLatestMinecraftVersion");
-        connect(latestVersion.get(), &Setting::SettingChanged, this, [this](const Setting&, const QVariant&) {
-            m_ui->latestMCVersionGroupBox->setChecked(m_instance->settings()->get("UseLatestMinecraftVersion").toBool());
-        });
     }
 
     m_ui->maximizedWarning->hide();
@@ -297,11 +290,6 @@ void MinecraftSettingsWidget::loadSettings()
             checkBox->setChecked(loaders.contains(loader));
             checkBox->blockSignals(false);
         }
-
-        m_ui->latestMCVersionGroupBox->setChecked(settings->get("UseLatestMinecraftVersion").toBool());
-        auto autoUpdateType = settings->get("UseLatestMinecraftVersionType").toString() == "release";
-        m_ui->releaseRadioButton->setChecked(autoUpdateType);
-        m_ui->anyRadioButton->setChecked(!autoUpdateType);
     }
 
     m_ui->legacySettingsGroupBox->setChecked(settings->get("OverrideLegacySettings").toBool());
@@ -506,9 +494,6 @@ void MinecraftSettingsWidget::saveSettings()
         } else {
             settings->reset("InstanceAccountId");
         }
-
-        settings->set("UseLatestMinecraftVersion", m_ui->latestMCVersionGroupBox->isChecked());
-        settings->set("UseLatestMinecraftVersionType", m_ui->releaseRadioButton->isChecked() ? "release" : "any");
     }
 
     bool overrideLegacySettings = m_instance == nullptr || m_ui->legacySettingsGroupBox->isChecked();

@@ -158,8 +158,6 @@ class PackProfile : public QAbstractListModel {
     /// apply the component patches. Catches all the errors and returns true/false for success/failure
     void invalidateLaunchProfile();
 
-    bool updateLatestMinecraft(bool onlyRelease = true);
-
    private:
     void scheduleSave();
     bool saveIsScheduled() const;
