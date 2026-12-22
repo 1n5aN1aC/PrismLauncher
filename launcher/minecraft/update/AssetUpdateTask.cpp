@@ -21,23 +21,65 @@ AssetUpdateTask::AssetUpdateTask(MinecraftInstance* inst)
 
 void AssetUpdateTask::executeTask()
 {
+    if (m_state == State::AbortedByUser) {
+        return;
+    }
+
+    downloadJob.reset();
+    m_stagedIndexPtr = nullptr;
+    m_pendingIndexBytes.clear();
+    m_commitPendingIndex = false;
+    m_liveIndex = {};
+    m_liveUsable = false;
+    m_aborting = false;
+
     setStatus(tr("Updating assets index..."));
+    if (m_aborting || m_state == State::AbortedByUser) {
+        return;
+    }
     auto components = m_inst->getPackProfile();
     auto profile = components->getProfile();
     auto assets = profile->getMinecraftAssets();
-    QUrl indexUrl = assets->url;
-    QString localPath = assets->id + ".json";
-    auto job = makeShared<NetJob>(tr("Asset index for %1").arg(m_inst->name()), APPLICATION->network());
-    job->setAskRetry(m_askRetry);
+    m_assetsId = assets->id;
+    m_expectedSha1 = assets->sha1;
+    const QUrl indexUrl = assets->url;
+    const QString localPath = m_assetsId + ".json";
 
     auto metacache = APPLICATION->metacache();
-    auto entry = metacache->resolveEntry("asset_indexes", localPath);
-    entry->setStale(true);
-    auto hexSha1 = assets->sha1.toLatin1();
-    qDebug() << "Asset index SHA1:" << hexSha1;
-    auto dl = Net::ApiRequest::makeCached(
-        indexUrl, entry, m_allowOfflineIndex ? Net::Request::Option::AcceptLocalFiles : Net::Request::Option::NoOptions);
-    dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, assets->sha1));
+    m_indexPath = FS::PathCombine(metacache->getBasePath("asset_indexes"), localPath);
+
+    QByteArray liveBytes;
+    bool liveReadOk = false;
+    QFile liveFile(m_indexPath);
+    if (liveFile.open(QIODevice::ReadOnly)) {
+        liveBytes = liveFile.readAll();
+        liveReadOk = liveFile.error() == QFileDevice::NoError;
+        liveFile.close();
+    }
+    if (liveReadOk) {
+        m_liveUsable = AssetsUtils::parseAssetsIndexJson(m_assetsId, liveBytes, m_liveIndex, m_indexPath);
+    }
+
+    if (liveReadOk && !m_expectedSha1.isEmpty()) {
+        const QString actualSha1 = QString::fromLatin1(QCryptographicHash::hash(liveBytes, QCryptographicHash::Sha1).toHex());
+        if (actualSha1.compare(m_expectedSha1, Qt::CaseInsensitive) == 0) {
+            if (m_liveUsable) {
+                qDebug() << "Asset index" << m_assetsId << "already matches expected SHA1; skipping download.";
+                startObjectDownload(m_liveIndex);
+            } else {
+                emitFailed(tr("Failed to read the assets index (%1).").arg(m_assetsId));
+            }
+            return;
+        }
+    }
+
+    auto job = makeShared<NetJob>(tr("Asset index for %1").arg(m_inst->name()), APPLICATION->network());
+    job->setAskRetry(m_askRetry && !(m_allowOfflineIndex && m_liveUsable));
+
+    qDebug() << "Asset index SHA1:" << m_expectedSha1.toLatin1();
+    auto [dl, response] = Net::ApiRequest::makeByteArray(indexUrl);
+    m_stagedIndexPtr = response;
+    dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Sha1, m_expectedSha1));
     job->addNetAction(dl);
 
     downloadJob.reset(job);
@@ -57,40 +99,26 @@ bool AssetUpdateTask::canAbort() const
     return true;
 }
 
-void AssetUpdateTask::assetIndexFinished()
+Result<> AssetUpdateTask::commitStagedIndex()
 {
-    AssetsIndex index;
-    qDebug() << "Finished asset index download for" << m_inst->name();
-
-    auto components = m_inst->getPackProfile();
-    auto profile = components->getProfile();
-    auto assets = profile->getMinecraftAssets();
-
-    QString asset_fname = "assets/indexes/" + assets->id + ".json";
-    if (m_allowOfflineIndex && !assets->sha1.isEmpty()) {
-        QFile indexFile(asset_fname);
-        if (indexFile.open(QIODevice::ReadOnly)) {
-            const QString actualSha1 = QString::fromLatin1(QCryptographicHash::hash(indexFile.readAll(), QCryptographicHash::Sha1).toHex());
-            if (actualSha1.compare(assets->sha1, Qt::CaseInsensitive) != 0) {
-                qWarning() << "Asset index" << assets->id << "SHA-1 mismatch (expected" << assets->sha1 << "got" << actualSha1
-                           << "); using cached file.";
-            }
-        }
+    auto res = FS::write(m_indexPath, m_pendingIndexBytes);
+    if (!res) {
+        return res;
     }
-    // FIXME: this looks like a job for a generic validator based on json schema?
-    if (!AssetsUtils::loadAssetsIndexJson(assets->id, asset_fname, index)) {
-        auto metacache = APPLICATION->metacache();
-        auto entry = metacache->resolveEntry("asset_indexes", assets->id + ".json");
-        FS::deletePath(entry->getFullPath());
+    m_pendingIndexBytes.clear();
+    m_commitPendingIndex = false;
+
+    auto metacache = APPLICATION->metacache();
+    if (auto entry = metacache->getEntry("asset_indexes", m_assetsId + ".json")) {
         entry->setETag({});
         entry->setRemoteChangedTimestamp({});
         metacache->evictEntry(entry);
-        emitFailed(
-            tr("Failed to read the assets index (%1). The cached index may be corrupted and has been cleared; please try launching again.")
-                .arg(assets->id));
-        return;
     }
+    return {};
+}
 
+void AssetUpdateTask::startObjectDownload(const AssetsIndex& index)
+{
     auto job = index.getDownloadJob();
     if (job) {
         QString resourceURL = resourceUrl();
@@ -99,9 +127,12 @@ void AssetUpdateTask::assetIndexFinished()
             source = QUrl(resourceURL).host();
         }
         setStatus(tr("Getting the asset files from %1...").arg(source));
+        if (m_aborting || m_state == State::AbortedByUser) {
+            return;
+        }
         job->setAskRetry(m_askRetry);
         downloadJob = job;
-        connect(downloadJob.get(), &NetJob::succeeded, this, &AssetUpdateTask::emitSucceeded);
+        connect(downloadJob.get(), &NetJob::succeeded, this, &AssetUpdateTask::assetsFinished);
         connect(downloadJob.get(), &NetJob::failed, this, &AssetUpdateTask::assetsFailed);
         connect(downloadJob.get(), &NetJob::aborted, this, &AssetUpdateTask::emitAborted);
         connect(downloadJob.get(), &NetJob::progress, this, &AssetUpdateTask::progress);
@@ -109,17 +140,103 @@ void AssetUpdateTask::assetIndexFinished()
         downloadJob->start();
         return;
     }
-    emitSucceeded();
+    assetsFinished();
+}
+
+void AssetUpdateTask::fallbackToLiveOrFail(const QString& reason)
+{
+    if (m_allowOfflineIndex && m_liveUsable) {
+        if (!m_expectedSha1.isEmpty()) {
+            qWarning() << "Asset index" << m_assetsId << "download failed or invalid (expected SHA1" << m_expectedSha1
+                       << "); using existing cached index.";
+        } else {
+            qWarning() << "Asset index" << m_assetsId << "download failed or invalid; using existing cached index.";
+        }
+        downloadJob.reset();
+        startObjectDownload(m_liveIndex);
+        return;
+    }
+    emitFailed(reason);
+}
+
+void AssetUpdateTask::assetIndexFinished()
+{
+    if (m_aborting) {
+        if (isRunning()) {
+            emitAborted();
+        }
+        return;
+    }
+    qDebug() << "Finished asset index download for" << m_inst->name();
+
+    if (m_stagedIndexPtr) {
+        m_pendingIndexBytes = *m_stagedIndexPtr;
+        m_stagedIndexPtr = nullptr;
+    }
+    downloadJob.reset();
+
+    AssetsIndex index;
+    if (!AssetsUtils::parseAssetsIndexJson(m_assetsId, m_pendingIndexBytes, index, m_assetsId + ".json")) {
+        m_pendingIndexBytes.clear();
+        m_commitPendingIndex = false;
+        fallbackToLiveOrFail(tr("Failed to read the assets index (%1).").arg(m_assetsId));
+        return;
+    }
+
+    m_commitPendingIndex = true;
+    if (!m_liveUsable) {
+        if (auto res = commitStagedIndex(); !res) {
+            emitFailed(tr("Failed to save the assets index (%1):\n%2").arg(m_assetsId, res.error()));
+            return;
+        }
+    }
+
+    startObjectDownload(index);
 }
 
 void AssetUpdateTask::assetIndexFailed(QString reason)
 {
+    if (m_aborting) {
+        if (isRunning()) {
+            emitAborted();
+        }
+        return;
+    }
     qDebug() << m_inst->name() << ": Failed asset index download";
-    emitFailed(tr("Failed to download the assets index:\n%1").arg(reason));
+    m_stagedIndexPtr = nullptr;
+    m_pendingIndexBytes.clear();
+    m_commitPendingIndex = false;
+    fallbackToLiveOrFail(tr("Failed to download the assets index:\n%1").arg(reason));
+}
+
+void AssetUpdateTask::assetsFinished()
+{
+    if (m_aborting) {
+        if (isRunning()) {
+            emitAborted();
+        }
+        return;
+    }
+    downloadJob.reset();
+    if (m_commitPendingIndex) {
+        if (auto res = commitStagedIndex(); !res) {
+            emitFailed(tr("Failed to save the assets index (%1):\n%2").arg(m_assetsId, res.error()));
+            return;
+        }
+    }
+    emitSucceeded();
 }
 
 void AssetUpdateTask::assetsFailed(QString reason)
 {
+    if (m_aborting) {
+        if (isRunning()) {
+            emitAborted();
+        }
+        return;
+    }
+    m_pendingIndexBytes.clear();
+    m_commitPendingIndex = false;
     const QStringList failed = downloadJob ? downloadJob->getFailedFiles() : QStringList{};
     const QString formattedReason = NetJob::formatFailureReason(reason);
     if (failed.isEmpty()) {
@@ -132,8 +249,14 @@ void AssetUpdateTask::assetsFailed(QString reason)
 
 bool AssetUpdateTask::abort()
 {
-    if (downloadJob) {
+    m_aborting = true;
+    m_stagedIndexPtr = nullptr;
+    m_pendingIndexBytes.clear();
+    m_commitPendingIndex = false;
+    if (downloadJob && downloadJob->isRunning()) {
         return downloadJob->abort();
+    } else if (isRunning()) {
+        emitAborted();
     } else {
         qWarning() << "Prematurely aborted AssetUpdateTask";
     }

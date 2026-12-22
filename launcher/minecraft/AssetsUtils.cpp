@@ -79,7 +79,7 @@ namespace AssetsUtils {
  * Returns true on success, with index populated
  * index is undefined otherwise
  */
-bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsIndex& index)
+bool parseAssetsIndexJson(const QString& assetsId, const QByteArray& jsonData, AssetsIndex& index, const QString& source)
 {
     /*
     {
@@ -93,20 +93,8 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
       }
     }
     */
-
-    QFile file(path);
-
-    // Try to open the file and fail if we can't.
-    // TODO: We should probably report this error to the user.
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCritical() << "Failed to read assets index file" << path << "error:" << file.errorString();
-        return false;
-    }
+    const QString label = source.isEmpty() ? assetsId : source;
     index.id = assetsId;
-
-    // Read the file and close it.
-    QByteArray jsonData = file.readAll();
-    file.close();
 
     auto jsonResult = Json::requireObject(jsonData, "assets index file");
 
@@ -130,7 +118,7 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
 
     QJsonValue objects = root.value("objects");
     if (!objects.isObject()) {
-        qCritical() << "Assets index file" << path << "does not contain any objects";
+        qCritical() << "Assets index file" << label << "does not contain any objects";
         return false;
     }
     QVariantMap map = objects.toVariant().toMap();
@@ -156,7 +144,7 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
         }
 
         if (object.hash.isEmpty() || !nestedObjects.contains("size")) {
-            qCritical() << "Assets index file" << path << "contains an invalid object:" << iter.key();
+            qCritical() << "Assets index file" << label << "contains an invalid object:" << iter.key();
             return false;
         }
 
@@ -164,6 +152,28 @@ bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsInd
     }
 
     return true;
+}
+
+/*
+ * Returns true on success, with index populated
+ * index is undefined otherwise
+ */
+bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsIndex& index)
+{
+    QFile file(path);
+
+    // Try to open the file and fail if we can't.
+    // TODO: We should probably report this error to the user.
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCritical() << "Failed to read assets index file" << path << "error:" << file.errorString();
+        return false;
+    }
+
+    // Read the file and close it.
+    QByteArray jsonData = file.readAll();
+    file.close();
+
+    return parseAssetsIndexJson(assetsId, jsonData, index, path);
 }
 
 // FIXME: ugly code duplication

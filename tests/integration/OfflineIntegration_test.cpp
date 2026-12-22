@@ -39,6 +39,7 @@
 #include "minecraft/launch/AutoInstallJava.h"
 #include "minecraft/launch/EnsureOfflineLibraries.h"
 #include "minecraft/launch/VerifyJavaInstall.h"
+#include "minecraft/update/AssetUpdateTask.h"
 #include "minecraft/update/EnsureJavaRuntimeTask.h"
 #include "minecraft/update/PrepareJavaTask.h"
 #include "modplatform/technic/SingleZipPackInstallTask.h"
@@ -95,13 +96,16 @@ class RetryDecliner {
    public:
     RetryDecliner()
     {
-        QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [] {
+        QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [this] {
             if (auto* dialog = findRetryDialog()) {
+                seen++;
                 dialog->reject();
             }
         });
         m_timer.start(20);
     }
+
+    int seen = 0;
 
    private:
     QTimer m_timer;
@@ -476,6 +480,7 @@ public class Installer {
         APPLICATION->settings()->set("PinnedJavaPaths", "{}");
         APPLICATION->settings()->reset("NetworkRetryLimit");
         APPLICATION->settings()->reset("RequestTimeout");
+        APPLICATION->settings()->reset("ResourceURLOverride");
         QDir(APPLICATION->javaPath()).removeRecursively();
     }
 
@@ -2159,6 +2164,344 @@ public class Game {
         QTRY_COMPARE_WITH_TIMEOUT(outcome.aborted, 1, kTimeout);
         m_server.answerPending(TestServer::Response{ .body = body });
         QTest::qWait(50);
+    }
+
+    static QByteArray sha1Hex(const QByteArray& data)
+    {
+        return QCryptographicHash::hash(data, QCryptographicHash::Sha1).toHex();
+    }
+
+    void assetUpdate_keepsLiveIndexWhenObjectsFailOrAbort_data()
+    {
+        QTest::addColumn<bool>("doAbort");
+        QTest::newRow("objects fail") << false;
+        QTest::newRow("objects abort") << true;
+    }
+
+    void assetUpdate_keepsLiveIndexWhenObjectsFailOrAbort()
+    {
+        QFETCH(bool, doAbort);
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        const QByteArray oldIndex =
+            json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", "aa11" }, { "size", 3 } } } } } });
+        writeFile("assets/indexes/test.json", oldIndex);
+        writeFile("assets/objects/aa/aa11", "aaa");
+
+        const QByteArray newObject = "new-object";
+        const QString newHash = QString::fromLatin1(sha1Hex(newObject));
+        const QByteArray newIndex =
+            json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", newHash }, { "size", newObject.size() } } } } } });
+        const QString newIndexSha1 = QString::fromLatin1(sha1Hex(newIndex));
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", newIndexSha1 },
+                                              { "size", newIndex.size() },
+                                              { "totalSize", newObject.size() },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance(doAbort ? "asset-stage-abort" : "asset-stage-fail", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", newIndex);
+        const QString objPath = newHash.left(2) + "/" + newHash;
+        if (doAbort) {
+            m_server.set(objPath, TestServer::Response{ .hang = true });
+        } else {
+            m_server.set(objPath, TestServer::Response{ .status = 500 });
+        }
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+
+        if (doAbort) {
+            QTRY_VERIFY_WITH_TIMEOUT(m_server.requests.contains("/" + objPath), kTimeout);
+            QVERIFY(task.abort());
+            QTRY_COMPARE_WITH_TIMEOUT(outcome.aborted, 1, kTimeout);
+        } else {
+            QTRY_COMPARE_WITH_TIMEOUT(outcome.failed, 1, kTimeout);
+        }
+
+        QFile live("assets/indexes/test.json");
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        QCOMPARE(live.readAll(), oldIndex);
+    }
+
+    void assetUpdate_commitsNewIndexWhenObjectsSucceed()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        const QByteArray oldIndex =
+            json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", "aa11" }, { "size", 3 } } } } } });
+        writeFile("assets/indexes/test.json", oldIndex);
+
+        const QByteArray newObject = "new-object-ok";
+        const QString newHash = QString::fromLatin1(sha1Hex(newObject));
+        const QByteArray newIndex =
+            json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", newHash }, { "size", newObject.size() } } } } } });
+        const QString newIndexSha1 = QString::fromLatin1(sha1Hex(newIndex));
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", newIndexSha1 },
+                                              { "size", newIndex.size() },
+                                              { "totalSize", newObject.size() },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-stage-commit", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", newIndex);
+        m_server.set(newHash.left(2) + "/" + newHash, newObject);
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.succeeded, 1, kTimeout);
+
+        QFile live("assets/indexes/test.json");
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        QCOMPARE(live.readAll(), newIndex);
+    }
+
+    void assetUpdate_commitsFirstInstallIndexEvenWhenObjectsFail()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        QFile::remove("assets/indexes/test.json");
+
+        const QByteArray newObject = "missing-obj";
+        const QString newHash = QString::fromLatin1(sha1Hex(newObject));
+        const QByteArray newIndex =
+            json({ { "objects", QJsonObject{ { "a", QJsonObject{ { "hash", newHash }, { "size", newObject.size() } } } } } });
+        const QString newIndexSha1 = QString::fromLatin1(sha1Hex(newIndex));
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", newIndexSha1 },
+                                              { "size", newIndex.size() },
+                                              { "totalSize", newObject.size() },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-first-install", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", newIndex);
+        m_server.set(newHash.left(2) + "/" + newHash, TestServer::Response{ .status = 500 });
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.failed, 1, kTimeout);
+
+        QFile live("assets/indexes/test.json");
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        QCOMPARE(live.readAll(), newIndex);
+    }
+
+    void assetUpdate_fallsBackOn500WithoutRetryDialog()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        installAssets();
+        QFile before("assets/indexes/test.json");
+        QVERIFY(before.open(QIODevice::ReadOnly));
+        const QByteArray oldIndex = before.readAll();
+        before.close();
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", "0000000000000000000000000000000000000000" },
+                                              { "size", 1 },
+                                              { "totalSize", 1 },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-fallback-500", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", TestServer::Response{ .status = 500 });
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(true);
+        task.setAllowOfflineIndex(true);
+        RetryDecliner decliner;
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.succeeded, 1, kTimeout);
+        QCOMPARE(decliner.seen, 0);
+        QVERIFY(m_server.requests.contains("/assets.json"));
+        QFile after("assets/indexes/test.json");
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), oldIndex);
+    }
+
+    void assetUpdate_skipsDownloadWhenSha1Matches()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        installAssets();
+        QFile live("assets/indexes/test.json");
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        const QString matchingSha1 = QString::fromLatin1(sha1Hex(live.readAll()));
+        live.close();
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", matchingSha1 },
+                                              { "size", 1 },
+                                              { "totalSize", 1 },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-sha1-skip", metadata);
+        QVERIFY(instance);
+
+        m_server.requests.clear();
+        m_server.set("assets.json", TestServer::Response{ .status = 500 });
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.succeeded, 1, kTimeout);
+        QCOMPARE(m_server.requests.count("/assets.json"), 0);
+    }
+
+    void assetUpdate_strictOfflineIndexFailsWithoutFallback()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        installAssets();
+        QFile live("assets/indexes/test.json");
+        QVERIFY(live.open(QIODevice::ReadOnly));
+        const QByteArray oldIndex = live.readAll();
+        live.close();
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", "0000000000000000000000000000000000000000" },
+                                              { "size", 1 },
+                                              { "totalSize", 1 },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-strict-fail", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", TestServer::Response{ .status = 500 });
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        task.setAllowOfflineIndex(false);
+        Outcome outcome;
+        track(&task, outcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.failed, 1, kTimeout);
+
+        QFile after("assets/indexes/test.json");
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), oldIndex);
+    }
+
+    void assetUpdate_abortOnStartedDoesNotDownload()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        installAssets();
+        QFile before("assets/indexes/test.json");
+        QVERIFY(before.open(QIODevice::ReadOnly));
+        const QByteArray oldIndex = before.readAll();
+        before.close();
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", "0000000000000000000000000000000000000000" },
+                                              { "size", 1 },
+                                              { "totalSize", 1 },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-abort-started", metadata);
+        QVERIFY(instance);
+
+        m_server.requests.clear();
+        m_server.set("assets.json", QByteArray("{}"));
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        Outcome outcome;
+        track(&task, outcome);
+        connect(&task, &Task::started, &task, [&task] { task.abort(); });
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.aborted, 1, kTimeout);
+        QCOMPARE(outcome.succeeded, 0);
+        QCOMPARE(outcome.failed, 0);
+        QCOMPARE(m_server.requests.count("/assets.json"), 0);
+
+        QFile after("assets/indexes/test.json");
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), oldIndex);
+    }
+
+    void assetUpdate_abortOnRestartStartedDoesNotDownload()
+    {
+        auto* global = APPLICATION->settings();
+        global->set("ResourceURLOverride", m_server.url());
+        global->set("NetworkRetryLimit", 0);
+
+        installAssets();
+        QFile before("assets/indexes/test.json");
+        QVERIFY(before.open(QIODevice::ReadOnly));
+        const QByteArray oldIndex = before.readAll();
+        before.close();
+
+        auto metadata = completeMetadata();
+        metadata["assetIndex"] = QJsonObject{ { "id", "test" },
+                                              { "sha1", "0000000000000000000000000000000000000000" },
+                                              { "size", 1 },
+                                              { "totalSize", 1 },
+                                              { "url", m_server.url("assets.json") } };
+        auto instance = makeInstance("asset-abort-restart", metadata);
+        QVERIFY(instance);
+
+        m_server.set("assets.json", TestServer::Response{ .status = 500 });
+
+        AssetUpdateTask task(instance.get());
+        task.setAskRetry(false);
+        task.setAllowOfflineIndex(false);
+        Outcome firstOutcome;
+        track(&task, firstOutcome);
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(firstOutcome.failed, 1, kTimeout);
+
+        m_server.requests.clear();
+        m_server.set("assets.json", QByteArray("{}"));
+
+        Outcome secondOutcome;
+        track(&task, secondOutcome);
+        connect(&task, &Task::started, &task, [&task] { task.abort(); });
+        task.start();
+        QTRY_COMPARE_WITH_TIMEOUT(secondOutcome.aborted, 1, kTimeout);
+        QCOMPARE(secondOutcome.succeeded, 0);
+        QCOMPARE(secondOutcome.failed, 0);
+        QCOMPARE(m_server.requests.count("/assets.json"), 0);
+
+        QFile after("assets/indexes/test.json");
+        QVERIFY(after.open(QIODevice::ReadOnly));
+        QCOMPARE(after.readAll(), oldIndex);
     }
 };
 

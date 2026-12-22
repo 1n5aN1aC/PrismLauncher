@@ -41,6 +41,7 @@ struct AssetsIndex {
 
 /// FIXME: this is absolutely horrendous. REDO!!!!
 namespace AssetsUtils {
+bool parseAssetsIndexJson(const QString& assetsId, const QByteArray& jsonData, AssetsIndex& index, const QString& source = {});
 bool loadAssetsIndexJson(const QString& assetsId, const QString& path, AssetsIndex& index);
 
 QDir getAssetsDir(const QString& assetsId, const QString& resourcesFolder);
