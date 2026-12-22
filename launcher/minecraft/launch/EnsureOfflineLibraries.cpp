@@ -41,7 +41,8 @@ void EnsureOfflineLibraries::executeTask()
     }
     const QString message =
         tr("Cannot launch in Offline Mode because %n required library file(s) are missing or empty.\n"
-           "Disable Offline Mode and launch once with an Internet connection to download them.",
+           "Run \"Verify and repair offline readiness...\" to check and repair files, or disable Offline Mode and launch once with an "
+           "Internet connection to download them.",
            nullptr, static_cast<int>(missing.size()));
     emit logLine("\n" + message, MessageLevel::Fatal);
     emitFailed(message);
@@ -50,7 +51,9 @@ void EnsureOfflineLibraries::executeTask()
 bool EnsureOfflineLibraries::confirmProblem(const QString& title, const QString& problem, const QString& details)
 {
     const QString message =
-        problem + '\n' + tr("If files are missing, disable Offline Mode and launch once with an Internet connection to download them.");
+        problem + '\n'
+        + tr("Run \"Verify and repair offline readiness...\" to check and repair files, or disable Offline Mode and launch once with an "
+             "Internet connection to download missing ones.");
     emit logLine(message, MessageLevel::Error);
 
     auto* dialog = CustomMessageBox::selectable(nullptr, title, message + "\n\n" + tr("Launch anyway?"), QMessageBox::Warning,
