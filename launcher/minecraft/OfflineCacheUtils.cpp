@@ -73,7 +73,7 @@ bool g_loaded = false;
 uint64_t g_generation = 0;
 QMap<QString, QMap<QString, MarkerEntry>> g_markers;
 QHash<CacheKey, CacheStatus> g_verified;
-QHash<QString, bool> g_verifiedAssets;
+QSet<QString> g_verifiedAssets;
 
 QString markerFilePath()
 {
@@ -223,9 +223,8 @@ bool verifyAssetsForFiles(const QList<VersionFilePtr>& files, uint64_t generatio
 
     {
         QMutexLocker lock(&g_mutex);
-        const auto assetIt = g_verifiedAssets.constFind(assetsId);
-        if (assetIt != g_verifiedAssets.constEnd()) {
-            return assetIt.value();
+        if (g_verifiedAssets.contains(assetsId)) {
+            return true;
         }
     }
 
@@ -244,8 +243,8 @@ bool verifyAssetsForFiles(const QList<VersionFilePtr>& files, uint64_t generatio
 
     {
         QMutexLocker lock(&g_mutex);
-        if (generation == g_generation) {
-            g_verifiedAssets.insert(assetsId, ok);
+        if (ok && generation == g_generation) {
+            g_verifiedAssets.insert(assetsId);
         }
     }
     return ok;
@@ -348,18 +347,6 @@ void saveLocked()
     if (file.open(QIODevice::WriteOnly)) {
         file.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
         file.commit();
-    }
-}
-
-void removeMarkerLocked(const QString& storageKey, const QString& version)
-{
-    auto it = g_markers.find(storageKey);
-    if (it != g_markers.end()) {
-        it->remove(version);
-        if (it->isEmpty()) {
-            g_markers.erase(it);
-        }
-        saveLocked();
     }
 }
 
@@ -505,9 +492,6 @@ CacheStatus versionCacheStatus(const QString& uid, const QString& version, const
 
     QMutexLocker lock(&g_mutex);
     if (generation == g_generation) {
-        if (status == CacheStatus::NotCached) {
-            removeMarkerLocked(storageKey, version);
-        }
         g_verified.insert(cacheKey, status);
     }
     return status;
@@ -537,6 +521,7 @@ void markVersionCached(const QString& uid, const QString& version, const QString
     g_markers[storageKey].insert(version, MarkerEntry{ metaHash, hasJava });
     saveLocked();
     g_verified.remove(CacheKey{ uid, effectiveMc, version });
+    g_verified.removeIf([](QHash<CacheKey, CacheStatus>::iterator it) { return it.value() != CacheStatus::Cached; });
     g_verifiedAssets.clear();
 }
 

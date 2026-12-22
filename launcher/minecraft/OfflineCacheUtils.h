@@ -44,6 +44,7 @@ QList<CachedMarker> listMarkers();
 QString computeMetaHash(const QString& uid, const QString& version, const QString& mcVersion = {});
 
 //! Returns the offline cache status for (uid, version), optionally scoped to mcVersion for loaders.
+//! Never modifies or deletes markers in offline_cached.json.
 //! Results are verified once and cached in memory so repeated UI repaints do not hit disk.
 CacheStatus versionCacheStatus(const QString& uid, const QString& version, const QString& mcVersion = {});
 
@@ -51,6 +52,7 @@ CacheStatus versionCacheStatus(const QString& uid, const QString& version, const
 bool isVersionCached(const QString& uid, const QString& version, const QString& mcVersion = {});
 
 //! Records (uid, version) as successfully cached for offline use, storing metadata hash and whether Java was included.
+//! Also clears remembered non-Cached results in memory so sibling versions recover after a shared repair.
 void markVersionCached(const QString& uid, const QString& version, const QString& mcVersion = {}, bool hasJava = false);
 
 //! Clears all offline-cached markers (e.g., when clearing metadata cache).

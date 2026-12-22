@@ -144,6 +144,15 @@ class OfflineCacheUtilsTest : public QObject {
         QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
                  OfflineCacheUtils::CacheStatus::Cached);
 
+        // Re-marking with hasJava=false downgrades even though the entry was previously Cached
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), QStringLiteral("1.21"), {}, false);
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::CachedNoJava);
+
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), QStringLiteral("1.21"), {}, true);
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::Cached);
+
         // Deleting Java downgrades to CachedNoJava after invalidation
         QVERIFY(QFile::remove(QStringLiteral("java/java-runtime-gamma/bin/%1").arg(JavaUtils::javaExecutable)));
         OfflineCacheUtils::invalidateVerificationCache();
@@ -296,6 +305,90 @@ class OfflineCacheUtilsTest : public QObject {
                                              QStringLiteral("1.21"), true);
         QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("0.16.0"),
                                                        QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::Cached);
+    }
+
+    void testFailedCheckPreservesMarker()
+    {
+        setupVanilla121(true);
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), QStringLiteral("1.21"), {}, true);
+        QCOMPARE(OfflineCacheUtils::listMarkers().size(), 1);
+
+        // Delete library -> NotCached, but marker stays on disk and in listMarkers()
+        QVERIFY(QFile::remove(QStringLiteral("libraries/com/example/core/1.0/core-1.0.jar")));
+        OfflineCacheUtils::invalidateVerificationCache();
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::NotCached);
+        QCOMPARE(OfflineCacheUtils::listMarkers().size(), 1);
+
+        QFile markerFile(QStringLiteral("cache/offline_cached.json"));
+        QVERIFY(markerFile.open(QIODevice::ReadOnly));
+        const auto doc = QJsonDocument::fromJson(markerFile.readAll());
+        QVERIFY(doc.object().value(QStringLiteral("net.minecraft")).toObject().contains(QStringLiteral("1.21")));
+        markerFile.close();
+
+        // Restoring library + invalidating recovers Cached without re-marking
+        QVERIFY(writeFile(QStringLiteral("libraries/com/example/core/1.0/core-1.0.jar"), "lib"));
+        OfflineCacheUtils::invalidateVerificationCache();
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::Cached);
+
+        // Metadata hash mismatch -> NotCached, marker still preserved
+        const QString metaPath = QStringLiteral("meta/net.minecraft/1.21.json");
+        QFile origMeta(metaPath);
+        QVERIFY(origMeta.open(QIODevice::ReadOnly));
+        const QByteArray originalBytes = origMeta.readAll();
+        origMeta.close();
+
+        QVERIFY(writeFile(metaPath, makeMinecraftMeta(QStringLiteral("1.21"),
+                                                      QStringLiteral("com/mojang/minecraft/1.21/minecraft-1.21-client.jar"),
+                                                      QStringLiteral("com.example:other:2.0"))));
+        OfflineCacheUtils::invalidateVerificationCache();
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::NotCached);
+        QCOMPARE(OfflineCacheUtils::listMarkers().size(), 1);
+
+        QVERIFY(writeFile(metaPath, originalBytes));
+        OfflineCacheUtils::invalidateVerificationCache();
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::Cached);
+    }
+
+    void testAssetFailureDoesNotCascadeAndMarkClearsStaleNegatives()
+    {
+        setupVanilla121(true);
+        QVERIFY(writeFile(QStringLiteral("meta/net.fabricmc.fabric-loader/0.16.0.json"),
+                          makeLoaderMeta(QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("0.16.0"),
+                                         QStringLiteral("net.fabricmc:fabric-loader:0.16.0"))));
+        QVERIFY(writeFile(QStringLiteral("libraries/net/fabricmc/fabric-loader/0.16.0/fabric-loader-0.16.0.jar"), "loader"));
+
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.minecraft"), QStringLiteral("1.21"), {}, true);
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("0.16.0"),
+                                             QStringLiteral("1.21"), true);
+        QCOMPARE(OfflineCacheUtils::listMarkers().size(), 2);
+
+        // Corrupt shared asset, query vanilla -> NotCached, both markers remain
+        const QString assetPath = QStringLiteral("assets/objects/ab/abcdef0123456789abcdef0123456789abcdef01");
+        QVERIFY(writeFile(assetPath, "bad"));
+        OfflineCacheUtils::invalidateVerificationCache();
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::NotCached);
+        QCOMPARE(OfflineCacheUtils::listMarkers().size(), 2);
+
+        // Restore asset and query loader WITHOUT invalidating: fix B ensures negative asset result wasn't memoized
+        QVERIFY(writeFile(assetPath, "ogg-data"));
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("0.16.0"),
+                                                       QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::Cached);
+
+        // Vanilla's stale NotCached is still memoized before the re-mark
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
+                 OfflineCacheUtils::CacheStatus::NotCached);
+
+        // Re-marking loader clears vanilla's stale NotCached in g_verified (fix C) without explicit invalidation
+        OfflineCacheUtils::markVersionCached(QStringLiteral("net.fabricmc.fabric-loader"), QStringLiteral("0.16.0"),
+                                             QStringLiteral("1.21"), true);
+        QCOMPARE(OfflineCacheUtils::versionCacheStatus(QStringLiteral("net.minecraft"), QStringLiteral("1.21")),
                  OfflineCacheUtils::CacheStatus::Cached);
     }
 };
