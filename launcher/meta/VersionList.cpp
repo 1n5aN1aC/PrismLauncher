@@ -255,11 +255,13 @@ void VersionList::merge(const VersionList::Ptr& other)
             version = existing;
         } else {
             m_lookup.insert(version->version(), version);
-            // connect it.
-            setupAddedVersion(m_versions.size(), version);
             m_versions.append(version);
         }
         m_recommended = getBetterVersion(m_recommended, version);
+    }
+    std::ranges::sort(m_versions, [](const Version::Ptr& a, const Version::Ptr& b) { return a->rawTime() > b->rawTime(); });
+    for (int i = 0; i < m_versions.size(); ++i) {
+        setupAddedVersion(i, m_versions.at(i));
     }
     endResetModel();
 }
