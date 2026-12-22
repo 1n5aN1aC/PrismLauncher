@@ -1744,16 +1744,29 @@ public class Installer {
         global->set("AutomaticJavaSwitch", false);
         global->set("NetworkRetryLimit", 0);
         global->set("ShowConsoleOnError", false);
-        // everything is there, but checking for a new asset index fails
+        // everything is there, but checking for updated component metadata fails online
         installAssets();
         auto metadata = completeMetadata();
         metadata["assetIndex"] = servedAssetIndex();
         metadata.remove("+agents");
         metadata["mainClass"] = "Game";
         metadata["minecraftArguments"] = "${auth_player_name} ${auth_uuid} ${auth_access_token} ${auth_session}";
-        m_server.set("assets.json", { .status = 503 });
+        const QString cachedUid = "test.cached.starts";
+        const QByteArray cachedVersionJson =
+            json({ { "formatVersion", 1 },
+                   { "uid", cachedUid },
+                   { "name", "Cached" },
+                   { "version", "1" },
+                   { "releaseTime", "2020-01-01T00:00:00+00:00" } });
+        writeFile(QDir("meta").absoluteFilePath(cachedUid + "/1.json"), cachedVersionJson);
+        global->set("MetaURLOverride", m_server.url());
+        m_server.set("index.json", { .status = 503 });
+        m_server.set(cachedUid + "/index.json", { .status = 503 });
         auto instance = makeInstance("starts", metadata);
         QVERIFY(instance);
+        auto* components = instance->getPackProfile();
+        components->setComponentVersion(cachedUid, "1", true);
+        components->saveNow();
         installLibraries(instance.get());
         const QString output = instance->instanceRoot() + "/arguments";
         QVERIFY(buildJar(instance->getLocalLibraryPath() + "/library-1.jar", "Game", R"(
