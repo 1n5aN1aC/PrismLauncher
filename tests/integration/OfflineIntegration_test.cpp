@@ -1856,6 +1856,297 @@ public class Game {
         QCOMPARE(outcome.aborted, abort ? 1 : 0);
         QCOMPARE(outcome.failed, abort ? 0 : 1);
     }
+
+    static QByteArray versionListPayload(const QString& uid)
+    {
+        return json({ { "formatVersion", 1 }, { "name", uid }, { "uid", uid }, { "versions", QJsonArray() } });
+    }
+
+    static QString sha256Hex(const QByteArray& data)
+    {
+        return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+    }
+
+    void metaLoad_offlineDoesNotAttachToHungOnlineTask()
+    {
+        const QString uid = "test.offline.hung";
+        const QString relPath = uid + "/index.json";
+        const QString filePath = QDir("meta").absoluteFilePath(relPath);
+        const QByteArray body = versionListPayload(uid);
+        writeFile(filePath, body);
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto onlineTask = list.loadTask(Net::Mode::Online, true);
+        Outcome onlineOutcome;
+        track(onlineTask.get(), onlineOutcome);
+        onlineTask->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+        QVERIFY(onlineTask->isRunning());
+
+        auto offlineTask = list.loadTask(Net::Mode::Offline);
+        QVERIFY(offlineTask.get() != onlineTask.get());
+        QVERIFY(!offlineTask->isRunning());
+        Outcome offlineOutcome;
+        track(offlineTask.get(), offlineOutcome);
+        offlineTask->start();
+        QCOMPARE(offlineOutcome.succeeded, 1);
+        QCOMPARE(list.status(), Meta::BaseEntity::LoadStatus::Local);
+        QVERIFY(onlineTask->isRunning());
+
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(onlineOutcome.succeeded, 1, kTimeout);
+        QCOMPARE(list.status(), Meta::BaseEntity::LoadStatus::Remote);
+    }
+
+    void metaLoad_offlineMissingDoesNotAttachToHungOnlineTask()
+    {
+        const QString uid = "test.offline.missing";
+        const QString relPath = uid + "/index.json";
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto onlineTask = list.loadTask(Net::Mode::Online, true);
+        Outcome onlineOutcome;
+        track(onlineTask.get(), onlineOutcome);
+        onlineTask->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        auto offlineTask = list.loadTask(Net::Mode::Offline);
+        QVERIFY(offlineTask.get() != onlineTask.get());
+        Outcome offlineOutcome;
+        track(offlineTask.get(), offlineOutcome);
+        offlineTask->start();
+        QCOMPARE(offlineOutcome.failed, 1);
+        QVERIFY2(offlineOutcome.reason.contains("not cached locally"), qPrintable(offlineOutcome.reason));
+        QVERIFY(onlineTask->isRunning());
+
+        onlineTask->abort();
+        QTRY_COMPARE_WITH_TIMEOUT(onlineOutcome.aborted, 1, kTimeout);
+    }
+
+    void metaLoad_deduplicatesCompatibleOnlineTasks()
+    {
+        const QString uid = "test.online.dedup";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto first = list.loadTask(Net::Mode::Online, false);
+        auto second = list.loadTask(Net::Mode::Online, false);
+        QVERIFY(first.get() != second.get());
+
+        Outcome o1, o2, o3;
+        track(first.get(), o1);
+        track(second.get(), o2);
+        first->start();
+        second->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        auto third = list.loadTask(Net::Mode::Online, false);
+        track(third.get(), o3);
+        third->start();
+
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(o1.succeeded, 1, kTimeout);
+        QTRY_COMPARE_WITH_TIMEOUT(o2.succeeded, 1, kTimeout);
+        QTRY_COMPARE_WITH_TIMEOUT(o3.succeeded, 1, kTimeout);
+        QCOMPARE(m_server.requests.count("/" + relPath), 1);
+    }
+
+    void metaLoad_abortingFirstSubscriberKeepsSecondAlive()
+    {
+        const QString uid = "test.online.abortfirst";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto first = list.loadTask(Net::Mode::Online, true);
+        auto second = list.loadTask(Net::Mode::Online, true);
+        Outcome o1, o2;
+        track(first.get(), o1);
+        track(second.get(), o2);
+        first->start();
+        second->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        QVERIFY(first->canAbort());
+        QVERIFY(first->abort());
+        QCOMPARE(o1.aborted, 1);
+        QVERIFY(second->isRunning());
+
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(o2.succeeded, 1, kTimeout);
+        QCOMPARE(list.status(), Meta::BaseEntity::LoadStatus::Remote);
+    }
+
+    void metaLoad_abortingLastSubscriberAllowsRetry()
+    {
+        const QString uid = "test.online.abortlast";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto first = list.loadTask(Net::Mode::Online, true);
+        Outcome o1, o2;
+        Task::Ptr retry;
+        track(first.get(), o1);
+        connect(first.get(), &Task::aborted, first.get(), [&] {
+            m_server.set(relPath, body);
+            retry = list.loadTask(Net::Mode::Online, true);
+            track(retry.get(), o2);
+            retry->start();
+        });
+        first->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        QVERIFY(first->abort());
+        QCOMPARE(o1.aborted, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(o2.succeeded, 1, kTimeout);
+        QCOMPARE(m_server.requests.count("/" + relPath), 2);
+    }
+
+    void metaLoad_detachedDownloadUpdatesEntity()
+    {
+        const QString uid = "test.online.detached";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto task = list.loadTask(Net::Mode::Online, true);
+        task->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        task.reset();
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(list.status(), Meta::BaseEntity::LoadStatus::Remote, kTimeout);
+    }
+
+    void metaLoad_forcedReloadFromSucceededSlotCompletes()
+    {
+        const QString uid = "test.online.forcedslot";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, body);
+
+        Meta::VersionList list(uid);
+        auto first = list.loadTask(Net::Mode::Online, false);
+        Outcome o1, o2;
+        Task::Ptr forced;
+        track(first.get(), o1);
+        connect(first.get(), &Task::succeeded, first.get(), [&] {
+            forced = list.loadTask(Net::Mode::Online, true);
+            track(forced.get(), o2);
+            forced->start();
+        });
+        first->start();
+        QTRY_COMPARE_WITH_TIMEOUT(o1.succeeded, 1, kTimeout);
+        QTRY_COMPARE_WITH_TIMEOUT(o2.succeeded, 1, kTimeout);
+        QCOMPARE(m_server.requests.count("/" + relPath), 2);
+    }
+
+    void metaLoad_waitingIncompatibleTaskCanBeAborted()
+    {
+        const QString uid = "test.online.abortwait";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        auto normal = list.loadTask(Net::Mode::Online, false);
+        auto forced = list.loadTask(Net::Mode::Online, true);
+        Outcome o1, o2;
+        track(normal.get(), o1);
+        track(forced.get(), o2);
+        normal->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        forced->start();
+        QVERIFY(forced->isRunning());
+        QVERIFY(forced->canAbort());
+        QVERIFY(forced->abort());
+        QCOMPARE(o2.aborted, 1);
+        QVERIFY(normal->isRunning());
+
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(o1.succeeded, 1, kTimeout);
+    }
+
+    void metaLoad_hashChangeInFlightLeavesIsLoadedFalse()
+    {
+        const QString uid = "test.online.hashchange";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        const QString initialHash = sha256Hex(body);
+        const QString newerHash = sha256Hex("newer-content");
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        Meta::VersionList list(uid);
+        list.setSha256(initialHash);
+        auto task = list.loadTask(Net::Mode::Online, true);
+        Outcome outcome;
+        track(task.get(), outcome);
+        task->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        list.setSha256(newerHash);
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.succeeded, 1, kTimeout);
+        QVERIFY(!list.isLoaded());
+    }
+
+    void metaLoad_entityDestroyedDuringActiveDownload()
+    {
+        const QString uid = "test.online.destroy";
+        const QString relPath = uid + "/index.json";
+        const QByteArray body = versionListPayload(uid);
+        QFile::remove(QDir("meta").absoluteFilePath(relPath));
+
+        APPLICATION->settings()->set("MetaURLOverride", m_server.url());
+        m_server.set(relPath, TestServer::Response{ .hang = true });
+
+        auto list = std::make_unique<Meta::VersionList>(uid);
+        auto task = list->loadTask(Net::Mode::Online, true);
+        Outcome outcome;
+        track(task.get(), outcome);
+        task->start();
+        QTRY_COMPARE_WITH_TIMEOUT(m_server.requests.count("/" + relPath), 1, kTimeout);
+
+        list.reset();
+        QTRY_COMPARE_WITH_TIMEOUT(outcome.aborted, 1, kTimeout);
+        m_server.answerPending(TestServer::Response{ .body = body });
+        QTest::qWait(50);
+    }
 };
 
 int main(int argc, char** argv)

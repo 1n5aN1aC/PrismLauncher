@@ -16,6 +16,8 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QList>
+#include <QMetaObject>
 #include <QObject>
 
 #include "Result.h"
@@ -33,7 +35,7 @@ class BaseEntity {
     enum class LoadStatus : std::uint8_t { NotLoaded, Local, Remote };
 
    public:
-    virtual ~BaseEntity() = default;
+    virtual ~BaseEntity();
 
     virtual QString localFilename() const = 0;
     virtual QUrl url() const;
@@ -52,7 +54,12 @@ class BaseEntity {
 
    private:
     LoadStatus m_loadStatus = LoadStatus::NotLoaded;
-    Task::Ptr m_task;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+    NetJob::Ptr m_download;
+    QString m_downloadSha256;
+    bool m_downloadForced = false;
+    int m_downloadSubscribers = 0;
+    QList<QMetaObject::Connection> m_downloadConnections;
 };
 
 class BaseEntityLoadTask : public Task {
@@ -60,7 +67,7 @@ class BaseEntityLoadTask : public Task {
 
    public:
     explicit BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode, bool forceReload);
-    ~BaseEntityLoadTask() override = default;
+    ~BaseEntityLoadTask() override;
 
     bool canAbort() const override;
     NetworkFailure networkFailure() const override { return m_task ? m_task->networkFailure() : NetworkFailure::None; }
@@ -70,9 +77,19 @@ class BaseEntityLoadTask : public Task {
     void executeTask() override;
 
    private:
+    void subscribeToDownload(const NetJob::Ptr& job, bool syncProgress);
+    void detachFromDownload();
+    void waitForDownload(const NetJob::Ptr& job);
+    void detachFromWaiting();
+
     BaseEntity* m_entity;
+    std::shared_ptr<bool> m_entityAlive;
     Net::Mode m_mode;
     bool m_forceReload = false;
     NetJob::Ptr m_task;
+    NetJob::Ptr m_waitingJob;
+    bool m_subscribed = false;
+    QList<QMetaObject::Connection> m_jobConnections;
+    QMetaObject::Connection m_waitingConnection;
 };
 }  // namespace Meta

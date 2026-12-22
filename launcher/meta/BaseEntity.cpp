@@ -36,7 +36,8 @@
 namespace {
 class ParsingValidator : public Net::Validator {
    public: /* con/des */
-    explicit ParsingValidator(Meta::BaseEntity* entity) : m_entity(entity) {};
+    explicit ParsingValidator(Meta::BaseEntity* entity, std::shared_ptr<bool> entityAlive)
+        : m_entity(entity), m_entityAlive(std::move(entityAlive)) {};
     ~ParsingValidator() override = default;
 
    public: /* methods */
@@ -45,6 +46,9 @@ class ParsingValidator : public Net::Validator {
     void abort() override { m_data.clear(); }
     Result<> validate() override
     {
+        if (!m_entityAlive || !*m_entityAlive) {
+            return std::unexpected(QObject::tr("Metadata entity was destroyed before validation completed."));
+        }
         auto fname = m_entity->localFilename();
         return Json::requireObject(m_data, fname).and_then([this](const auto& v) { return m_entity->parse(v); });
     }
@@ -52,9 +56,29 @@ class ParsingValidator : public Net::Validator {
    private: /* data */
     QByteArray m_data;
     Meta::BaseEntity* m_entity;
+    std::shared_ptr<bool> m_entityAlive;
 };
 }  // namespace
 namespace Meta {
+
+BaseEntity::~BaseEntity()
+{
+    *m_alive = false;
+    for (const auto& conn : m_downloadConnections) {
+        QObject::disconnect(conn);
+    }
+    m_downloadConnections.clear();
+    if (m_download) {
+        auto job = m_download;
+        m_download.reset();
+        m_downloadSha256.clear();
+        m_downloadForced = false;
+        m_downloadSubscribers = 0;
+        if (job->isRunning()) {
+            job->abort();
+        }
+    }
+}
 
 QUrl BaseEntity::url() const
 {
@@ -68,11 +92,9 @@ QUrl BaseEntity::url() const
 
 Task::Ptr BaseEntity::loadTask(Net::Mode loadType, bool forceReload)
 {
-    if (m_task && m_task->isRunning()) {
-        return m_task;
-    }
-    m_task.reset(new BaseEntityLoadTask(this, loadType, forceReload));
-    return m_task;
+    // Always hand out a fresh task. Callers start() what they get, may abort() it independently,
+    // and rely on offline loads completing synchronously without waiting on an in-flight download.
+    return makeShared<BaseEntityLoadTask>(this, loadType, forceReload);
 }
 
 bool BaseEntity::isLoaded() const
@@ -92,11 +114,88 @@ BaseEntity::LoadStatus BaseEntity::status() const
 }
 
 BaseEntityLoadTask::BaseEntityLoadTask(BaseEntity* parent, Net::Mode mode, bool forceReload)
-    : m_entity(parent), m_mode(mode), m_forceReload(forceReload)
+    : m_entity(parent), m_entityAlive(parent ? parent->m_alive : std::shared_ptr<bool>()), m_mode(mode), m_forceReload(forceReload)
 {}
+
+BaseEntityLoadTask::~BaseEntityLoadTask()
+{
+    detachFromWaiting();
+    detachFromDownload();
+}
+
+void BaseEntityLoadTask::detachFromDownload()
+{
+    for (const auto& conn : m_jobConnections) {
+        QObject::disconnect(conn);
+    }
+    m_jobConnections.clear();
+    if (m_subscribed) {
+        m_subscribed = false;
+        if (m_entityAlive && *m_entityAlive && m_entity->m_download == m_task) {
+            m_entity->m_downloadSubscribers = qMax(0, m_entity->m_downloadSubscribers - 1);
+        }
+    }
+}
+
+void BaseEntityLoadTask::detachFromWaiting()
+{
+    if (m_waitingConnection) {
+        QObject::disconnect(m_waitingConnection);
+        m_waitingConnection = {};
+    }
+    m_waitingJob.reset();
+}
+
+void BaseEntityLoadTask::subscribeToDownload(const NetJob::Ptr& job, bool syncProgress)
+{
+    m_task = job;
+    m_subscribed = true;
+    ++m_entity->m_downloadSubscribers;
+
+    m_jobConnections.append(connect(job.get(), &Task::failed, this, [this](const QString& reason) {
+        detachFromDownload();
+        emitFailed(reason);
+    }));
+    m_jobConnections.append(connect(job.get(), &Task::succeeded, this, [this]() {
+        detachFromDownload();
+        emitSucceeded();
+    }));
+    m_jobConnections.append(connect(job.get(), &Task::aborted, this, [this]() {
+        detachFromDownload();
+        emitAborted();
+    }));
+    m_jobConnections.append(connect(job.get(), &Task::progress, this, &Task::setProgress));
+    m_jobConnections.append(connect(job.get(), &Task::stepProgress, this, &BaseEntityLoadTask::propagateStepProgress));
+    m_jobConnections.append(connect(job.get(), &Task::status, this, &Task::setStatus));
+    m_jobConnections.append(connect(job.get(), &Task::details, this, &Task::setDetails));
+
+    if (syncProgress) {
+        setStatus(job->getStatus());
+        setDetails(job->getDetails());
+        setProgress(job->getProgress(), job->getTotalProgress());
+        for (const auto& progress : job->getStepProgress()) {
+            propagateStepProgress(*progress);
+        }
+    }
+}
+
+void BaseEntityLoadTask::waitForDownload(const NetJob::Ptr& job)
+{
+    m_waitingJob = job;
+    m_waitingConnection = connect(job.get(), &Task::finished, this, [this]() {
+        detachFromWaiting();
+        if (isRunning()) {
+            executeTask();
+        }
+    });
+}
 
 void BaseEntityLoadTask::executeTask()
 {
+    if (!m_entityAlive || !*m_entityAlive) {
+        emitFailed(tr("Metadata entity was destroyed."));
+        return;
+    }
     const QString fname = QDir("meta").absoluteFilePath(m_entity->localFilename());
     auto hashMatches = false;
     std::optional<QString> localLoadError;
@@ -107,6 +206,9 @@ void BaseEntityLoadTask::executeTask()
             // read local file if nothing is loaded yet
             if (m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded || m_entity->m_fileSha256.isEmpty()) {
                 setStatus(tr("Loading local file"));
+                if (!m_entityAlive || !*m_entityAlive) {
+                    return {};
+                }
 
                 TRY_INTO(fileData, FS::read(fname))
 
@@ -127,11 +229,20 @@ void BaseEntityLoadTask::executeTask()
             // load local file
             if (m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded) {
                 TRY(Json::requireObject(fileData, fname).and_then([this](const auto& v) { return m_entity->parse(v); }));
+                if (!m_entityAlive || !*m_entityAlive) {
+                    return {};
+                }
                 m_entity->m_loadStatus = BaseEntity::LoadStatus::Local;
             }
             return {};
         };
         auto res = parse();
+        if (!m_entityAlive || !*m_entityAlive) {
+            if (isRunning()) {
+                emitFailed(tr("Metadata entity was destroyed."));
+            }
+            return;
+        }
         if (!res) {
             localLoadError = res.error();
             qCritical() << QString("Unable to read or parse file %1: %2").arg(fname, *localLoadError);
@@ -162,10 +273,22 @@ void BaseEntityLoadTask::executeTask()
         }
         return;
     }
-    m_task.reset(new NetJob(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network()));
+    const QString expectedSha256 = m_entity->m_sha256;
+    if (m_entity->m_download) {
+        auto activeJob = m_entity->m_download;
+        const bool compatible = (!m_forceReload || m_entity->m_downloadForced) && m_entity->m_downloadSha256 == expectedSha256;
+        if (compatible) {
+            subscribeToDownload(activeJob, true);
+        } else {
+            waitForDownload(activeJob);
+        }
+        return;
+    }
+
+    auto job = makeShared<NetJob>(QObject::tr("Download of meta file %1").arg(m_entity->localFilename()), APPLICATION->network());
     auto url = m_entity->url();
     auto entry = APPLICATION->metacache()->resolveEntry("meta", m_entity->localFilename());
-    if (m_forceReload || localLoadError.has_value() || (!m_entity->m_sha256.isEmpty() && !hashMatches) ||
+    if (m_forceReload || localLoadError.has_value() || (!expectedSha256.isEmpty() && !hashMatches) ||
         m_entity->m_loadStatus == BaseEntity::LoadStatus::NotLoaded) {
         // clear validators so refreshes, hash mismatches, or unloaded entities fetch a full body
         // instead of accepting a 304 Not Modified that would skip ChecksumValidator/ParsingValidator
@@ -178,37 +301,80 @@ void BaseEntityLoadTask::executeTask()
      * The validator parses the file and loads it into the object.
      * If that fails, the file is not written to storage.
      */
-    if (!m_entity->m_sha256.isEmpty()) {
-        dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Algorithm::Sha256, m_entity->m_sha256));
+    if (!expectedSha256.isEmpty()) {
+        dl->addValidator(new Net::ChecksumValidator(QCryptographicHash::Algorithm::Sha256, expectedSha256));
     }
-    dl->addValidator(new ParsingValidator(m_entity));
-    m_task->addNetAction(dl);
-    m_task->setAskRetry(false);
-    connect(m_task.get(), &Task::failed, this, &BaseEntityLoadTask::emitFailed);
-    connect(m_task.get(), &Task::succeeded, this, [this]() {
-        m_entity->m_loadStatus = BaseEntity::LoadStatus::Remote;
-        m_entity->m_fileSha256 = m_entity->m_sha256;
-        emitSucceeded();
-    });
+    dl->addValidator(new ParsingValidator(m_entity, m_entityAlive));
+    job->addNetAction(dl);
+    job->setAskRetry(false);
 
-    connect(m_task.get(), &Task::progress, this, &Task::setProgress);
-    connect(m_task.get(), &Task::stepProgress, this, &BaseEntityLoadTask::propagateStepProgress);
-    connect(m_task.get(), &Task::status, this, &Task::setStatus);
-    connect(m_task.get(), &Task::details, this, &Task::setDetails);
+    m_entity->m_download = job;
+    m_entity->m_downloadSha256 = expectedSha256;
+    m_entity->m_downloadForced = m_forceReload;
+    m_entity->m_downloadSubscribers = 0;
 
-    m_task->start();
+    // Connect entity state handlers on the job itself before any subscriber connects, so:
+    // - detached downloads still update entity state after the starting task is destroyed, and
+    // - subscribers (and any retry/refresh started from their slots) always see committed state
+    //   and no stale active m_download.
+    auto clearDownload = [entity = m_entity, alive = m_entityAlive, job]() {
+        if (!alive || !*alive || entity->m_download != job) {
+            return;
+        }
+        for (const auto& conn : entity->m_downloadConnections) {
+            QObject::disconnect(conn);
+        }
+        entity->m_downloadConnections.clear();
+        entity->m_download.reset();
+        entity->m_downloadSha256.clear();
+        entity->m_downloadForced = false;
+        entity->m_downloadSubscribers = 0;
+    };
+    m_entity->m_downloadConnections.append(
+        connect(job.get(), &Task::succeeded, job.get(), [entity = m_entity, alive = m_entityAlive, clearDownload, expectedSha256]() {
+            if (!alive || !*alive) {
+                return;
+            }
+            clearDownload();
+            entity->m_loadStatus = BaseEntity::LoadStatus::Remote;
+            entity->m_fileSha256 = expectedSha256;
+        }));
+    m_entity->m_downloadConnections.append(connect(job.get(), &Task::failed, job.get(), [clearDownload]() { clearDownload(); }));
+    m_entity->m_downloadConnections.append(connect(job.get(), &Task::aborted, job.get(), [clearDownload]() { clearDownload(); }));
+
+    // Do not sync progress on a newly created job: it emits no signals before job->start(),
+    // preventing re-entrant aborts, waiters, or entity destruction on an unstarted job.
+    subscribeToDownload(job, false);
+    job->start();
 }
 
 bool BaseEntityLoadTask::canAbort() const
 {
-    return m_task ? m_task->canAbort() : false;
+    return m_subscribed || m_waitingJob != nullptr;
 }
 
 bool BaseEntityLoadTask::abort()
 {
-    if (m_task) {
-        Task::abort();
-        return m_task->abort();
+    if (m_waitingJob) {
+        detachFromWaiting();
+        if (isRunning()) {
+            emitAborted();
+        }
+        return true;
+    }
+    if (m_subscribed && m_task) {
+        auto job = m_task;
+        const bool wasOwner = m_entityAlive && *m_entityAlive && m_entity->m_download == job;
+        detachFromDownload();
+        const bool shouldAbortJob = wasOwner && m_entity->m_downloadSubscribers == 0;
+        if (shouldAbortJob && job->isRunning()) {
+            job->abort();
+        }
+        // Emit aborted last so any retry triggered from an aborted slot cannot rejoin a dying job
+        if (isRunning()) {
+            emitAborted();
+        }
+        return true;
     }
     return Task::abort();
 }
