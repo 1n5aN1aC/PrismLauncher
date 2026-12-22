@@ -54,6 +54,46 @@
 #include "minecraft/MinecraftInstance.h"
 #include "minecraft/PackProfile.h"
 #include "net/Mode.h"
+namespace {
+// Returns a path relative to the data dir when it sits inside the managed Java directory
+// (and that directory itself sits inside the data dir). We avoid FS::NormalizePath because
+// it does a plain prefix match without a path separator and ignores case on all platforms.
+QString toPortableJavaPath(const QString& path)
+{
+    const QString absPath = QFileInfo(path).absoluteFilePath();
+    const QString javaRoot = QDir(APPLICATION->javaPath()).absolutePath();
+    const QString dataRoot = QDir::currentPath();
+#ifdef Q_OS_WIN
+    constexpr auto caseSensitivity = Qt::CaseInsensitive;
+#else
+    constexpr auto caseSensitivity = Qt::CaseSensitive;
+#endif
+    const QString javaPrefix = javaRoot.endsWith('/') ? javaRoot : javaRoot + '/';
+    const QString dataPrefix = dataRoot.endsWith('/') ? dataRoot : dataRoot + '/';
+    if (!absPath.startsWith(javaPrefix, caseSensitivity) || !absPath.startsWith(dataPrefix, caseSensitivity)) {
+        return path;
+    }
+    QString relative = QDir::current().relativeFilePath(absPath);
+    if (!relative.contains('/')) {
+        // Ensure FS::ResolveExecutable treats it as a path rather than a PATH lookup.
+        relative.prepend("./");
+    }
+    return relative;
+}
+
+bool isManagedJavaPath(const QString& javaPath)
+{
+    const QString absPath = QFileInfo(javaPath).absoluteFilePath();
+    const QString javaRoot = QDir(APPLICATION->javaPath()).absolutePath();
+    const QString javaPrefix = javaRoot.endsWith('/') ? javaRoot : javaRoot + '/';
+#ifdef Q_OS_WIN
+    return absPath.startsWith(javaPrefix, Qt::CaseInsensitive);
+#else
+    return absPath.startsWith(javaPrefix, Qt::CaseSensitive);
+#endif
+}
+}  // namespace
+
 AutoInstallJava::AutoInstallJava(LaunchTask* parent, Net::Mode mode)
     : LaunchStep(parent), m_instance(m_parent->instance()), m_supported_arch(SysInfo::getSupportedJavaArchitecture()), m_mode(mode) {};
 
@@ -64,6 +104,13 @@ void AutoInstallJava::executeTask()
     const auto autoSwitch = APPLICATION->settings()->get("AutomaticJavaSwitch").toBool();
     const auto autoDownload = m_mode == Net::Mode::Online && APPLICATION->settings()->get("AutomaticJavaDownload").toBool();
     const auto alreadyHasJava = settings->get("OverrideJavaLocation").toBool() && QFileInfo::exists(settings->get("JavaPath").toString());
+    if (alreadyHasJava && settings->get("AutomaticJava").toBool()) {
+        const auto javaPath = settings->get("JavaPath").toString();
+        const auto portable = toPortableJavaPath(javaPath);
+        if (portable != javaPath) {
+            settings->set("JavaPath", portable);
+        }
+    }
     // Only auto-update if:
     const auto autoUpdate = APPLICATION->settings()->get("AutomaticJavaUpdate").toBool() &&  // It has been explicitly enabled
                             autoDownload &&                                                  // We are allowed to download Java
@@ -76,8 +123,7 @@ void AutoInstallJava::executeTask()
     if (alreadyHasJava && !autoUpdate) {
         const auto javaPath = settings->get("JavaPath").toString();
         // A runtime installed by us may have been left incomplete, or got damaged since. In that case pick another one, or reinstall it.
-        const bool managed = settings->get("AutomaticJava").toBool() &&
-                             QFileInfo(javaPath).absoluteFilePath().startsWith(QDir(APPLICATION->javaPath()).absolutePath() + '/');
+        const bool managed = settings->get("AutomaticJava").toBool() && isManagedJavaPath(javaPath);
         const auto signature = CheckJava::signature(javaPath);
         const bool verified = !signature.isEmpty() && signature == settings->get("JavaSignature").toString();
         if (!managed || (verified && Java::looksComplete(javaPath))) {
@@ -238,6 +284,7 @@ void AutoInstallJava::useDefaultJava()
 
 void AutoInstallJava::setJavaPath(QString path)
 {
+    path = toPortableJavaPath(path);
     auto* settings = m_instance->settings();
     settings->set("OverrideJavaLocation", true);
     settings->set("JavaPath", path);

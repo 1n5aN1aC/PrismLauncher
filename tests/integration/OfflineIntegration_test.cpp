@@ -778,7 +778,9 @@ public class Installer {
         }
         const auto outcome = runAutoInstall(instance.get());
         QCOMPARE(outcome.succeeded, 1);
-        QCOMPARE(instance->settings()->get("JavaPath").toString(), installedJava());
+        const QString savedJava = instance->settings()->get("JavaPath").toString();
+        QVERIFY(QDir::isRelativePath(savedJava));
+        QCOMPARE(QFileInfo(savedJava).absoluteFilePath(), installedJava());
         QVERIFY(works(installedJava()));
     }
 
@@ -929,7 +931,7 @@ public class Installer {
         }
         const auto outcome = runAutoInstall(instance.get(), Net::Mode::Offline);
         QCOMPARE(outcome.succeeded, 1);
-        QVERIFY(instance->settings()->get("JavaPath").toString() != installedJava());
+        QVERIFY(QFileInfo(instance->settings()->get("JavaPath").toString()).absoluteFilePath() != installedJava());
     }
 
     void autoInstallJava_failedUpdateKeepsRuntime()
@@ -951,7 +953,9 @@ public class Installer {
         const auto outcome = runAutoInstall(instance.get());
         QCOMPARE(outcome.succeeded, 1);
         QVERIFY(m_server.requests.size() > requests);
-        QCOMPARE(instance->settings()->get("JavaPath").toString(), installedJava());
+        const QString savedJava = instance->settings()->get("JavaPath").toString();
+        QVERIFY(QDir::isRelativePath(savedJava));
+        QCOMPARE(QFileInfo(savedJava).absoluteFilePath(), installedJava());
         QVERIFY(works(installedJava()));
     }
 
