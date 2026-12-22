@@ -24,7 +24,6 @@ set(TEST_SOURCES
     OfflineCacheUtils_test.cpp
     ModrinthUrl_test.cpp
     MetaComponentParse_test.cpp
-    CatPack_test.cpp
     XmlLogs_test.cpp
     Commandline_test.cpp
 )
@@ -77,7 +76,13 @@ if(NOT JLINK_EXECUTABLE)
 endif()
 target_compile_definitions(LauncherIntegrationTests PRIVATE QT_FORCE_ASSERTS JLINK_EXECUTABLE="${JLINK_EXECUTABLE}")
 add_test(NAME OfflineIntegration COMMAND LauncherIntegrationTests)
-set_tests_properties(OfflineIntegration PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
+set(OFFLINE_INTEGRATION_ENV "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(OfflineIntegration PROPERTIES ENVIRONMENT "${OFFLINE_INTEGRATION_ENV}" TIMEOUT 300)
+if(TARGET Qt${QT_VERSION_MAJOR}::QOffscreenIntegrationPlugin)
+    set_tests_properties(OfflineIntegration PROPERTIES
+        ENVIRONMENT_MODIFICATION "QT_PLUGIN_PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt${QT_VERSION_MAJOR}::QOffscreenIntegrationPlugin>/.."
+    )
+endif()
 
 #[[
 # TODO(@getchoo): Use this when we can use CMake 4.4 as our minimum version....one day

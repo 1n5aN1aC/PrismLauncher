@@ -1859,7 +1859,6 @@ int main(int argc, char** argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     // without its resources the Application considers the selected theme invalid, and asks for another one
     Q_INIT_RESOURCE(multimc);
-    Q_INIT_RESOURCE(backgrounds);
     Q_INIT_RESOURCE(documents);
     Q_INIT_RESOURCE(apocalypsemc);
     Q_INIT_RESOURCE(pe_dark);
